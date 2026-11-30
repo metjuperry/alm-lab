@@ -24,6 +24,7 @@
           "x-ms-dataverse-attribute": "createdbyname",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "CreatedByName",
+          "x-ms-dataverse-attribute-of": "createdby",
           "x-ms-read-only": true,
           "maxLength": 100
         },
@@ -33,6 +34,7 @@
           "x-ms-dataverse-attribute": "createdbyyominame",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "CreatedByYomiName",
+          "x-ms-dataverse-attribute-of": "createdby",
           "x-ms-read-only": true,
           "required": true,
           "maxLength": 100
@@ -59,6 +61,7 @@
           "x-ms-dataverse-attribute": "createdonbehalfbyname",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "CreatedOnBehalfByName",
+          "x-ms-dataverse-attribute-of": "createdonbehalfby",
           "x-ms-read-only": true,
           "maxLength": 100
         },
@@ -68,6 +71,7 @@
           "x-ms-dataverse-attribute": "createdonbehalfbyyominame",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "CreatedOnBehalfByYomiName",
+          "x-ms-dataverse-attribute-of": "createdonbehalfby",
           "x-ms-read-only": true,
           "required": true,
           "maxLength": 100
@@ -135,7 +139,7 @@
           "type": "string",
           "title": "Product Image",
           "x-ms-dataverse-attribute": "lab_productimage",
-          "x-ms-dataverse-type": "StringType",
+          "x-ms-dataverse-type": "FileType",
           "x-ms-schema-name": "lab_productimage",
           "x-ms-read-only": true
         },
@@ -161,6 +165,7 @@
           "x-ms-dataverse-attribute": "modifiedbyname",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "ModifiedByName",
+          "x-ms-dataverse-attribute-of": "modifiedby",
           "x-ms-read-only": true,
           "maxLength": 100
         },
@@ -170,6 +175,7 @@
           "x-ms-dataverse-attribute": "modifiedbyyominame",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "ModifiedByYomiName",
+          "x-ms-dataverse-attribute-of": "modifiedby",
           "x-ms-read-only": true,
           "required": true,
           "maxLength": 100
@@ -196,6 +202,7 @@
           "x-ms-dataverse-attribute": "modifiedonbehalfbyname",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "ModifiedOnBehalfByName",
+          "x-ms-dataverse-attribute-of": "modifiedonbehalfby",
           "x-ms-read-only": true,
           "maxLength": 100
         },
@@ -205,6 +212,7 @@
           "x-ms-dataverse-attribute": "modifiedonbehalfbyyominame",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "ModifiedOnBehalfByYomiName",
+          "x-ms-dataverse-attribute-of": "modifiedonbehalfby",
           "x-ms-read-only": true,
           "required": true,
           "maxLength": 100
@@ -230,6 +238,7 @@
           "x-ms-dataverse-attribute": "owneridname",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "OwnerIdName",
+          "x-ms-dataverse-attribute-of": "ownerid",
           "x-ms-read-only": true,
           "required": true,
           "maxLength": 100
@@ -248,6 +257,7 @@
           "x-ms-dataverse-attribute": "owneridyominame",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "OwnerIdYomiName",
+          "x-ms-dataverse-attribute-of": "ownerid",
           "x-ms-read-only": true,
           "required": true,
           "maxLength": 100
@@ -266,6 +276,7 @@
           "x-ms-dataverse-attribute": "owningbusinessunitname",
           "x-ms-dataverse-type": "StringType",
           "x-ms-schema-name": "OwningBusinessUnitName",
+          "x-ms-dataverse-attribute-of": "owningbusinessunit",
           "x-ms-read-only": true,
           "required": true,
           "maxLength": 100
@@ -305,7 +316,7 @@
             null,
             null
           ],
-          "x-ms-optionsetmetadataid": "dad6597d-6b12-4662-bde1-f392a2a51bbc",
+          "x-ms-optionsetmetadataid": "5a1c7b6e-bcfe-4d0c-8209-36b17d911420",
           "x-ms-isGlobal": false,
           "x-ms-optionsetdisplayname": "Status",
           "x-ms-optionSetType": "State"
@@ -316,6 +327,7 @@
           "x-ms-dataverse-attribute": "statecodename",
           "x-ms-dataverse-type": "VirtualType",
           "x-ms-schema-name": "statecodeName",
+          "x-ms-dataverse-attribute-of": "statecode",
           "x-ms-read-only": true
         },
         "statuscode": {
@@ -336,7 +348,7 @@
             null,
             null
           ],
-          "x-ms-optionsetmetadataid": "5e23a9ff-9c91-421c-a522-87a145f9c08e",
+          "x-ms-optionsetmetadataid": "8d1c7f7e-970c-436e-9530-3734c726bc66",
           "x-ms-isGlobal": false,
           "x-ms-optionsetdisplayname": "Status Reason",
           "x-ms-optionSetType": "Status"
@@ -347,6 +359,7 @@
           "x-ms-dataverse-attribute": "statuscodename",
           "x-ms-dataverse-type": "VirtualType",
           "x-ms-schema-name": "statuscodeName",
+          "x-ms-dataverse-attribute-of": "statuscode",
           "x-ms-read-only": true
         },
         "timezoneruleversionnumber": {

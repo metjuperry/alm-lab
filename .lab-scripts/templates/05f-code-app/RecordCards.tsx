@@ -2,13 +2,12 @@ import { useReducer, useState } from "react";
 import { Body1, Input, Spinner, mergeClasses } from "@fluentui/react-components";
 import { SearchRegular } from "@fluentui/react-icons";
 import { useEventEmitter } from "@talxis/base-controls";
-import type { Dataset, IColumn, IRecord, MemoryDataProvider } from "@talxis/client-libraries";
+import type { Dataset, IColumn, IDataProvider, IRecord } from "@talxis/client-libraries";
 import { useStyles } from "@/styles/RecordCards.styles";
 
 type RecordCardsProps = {
-  /** The dataset a RecordGrid keeps for its rows: the cards show what the grid would. */
-  dataset: Dataset<MemoryDataProvider>;
-  columns: IColumn[];
+  /** The dataset a RecordGrid keeps for its rows: the cards show its columns, as the grid would. */
+  dataset: Dataset<IDataProvider>;
   /** Makes a card tappable (the record has a page); gets the record's id. */
   onOpen?: (id: string) => void;
 };
@@ -21,12 +20,13 @@ type OptionSetChoice = { Value: number; Label: string; Color?: string };
 // A grid's records for a phone: one card per record, like a small read-only form. The primary column
 // is the title and the other columns follow as label/value rows, formatted by the dataset exactly as
 // the grid formats them. Option sets with a colour show as a coloured badge.
-export function RecordCards({ dataset, columns, onOpen }: RecordCardsProps) {
+export function RecordCards({ dataset, onOpen }: RecordCardsProps) {
   const styles = useStyles();
   const [search, setSearch] = useState("");
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   useEventEmitter(dataset, ["onNewDataLoaded", "onLoading"], rerender);
 
+  const columns = dataset.getDataProvider().getColumns();
   const primary = columns.find((column) => column.isPrimary) ?? columns[0];
   const fields = columns.filter((column) => column !== primary && !column.isHidden);
 
@@ -114,3 +114,4 @@ function badgeColor(column: IColumn, record: IRecord): string | undefined {
   if (!options || value === null || value === undefined) return undefined;
   return options.find((option) => option.Value === Number(value))?.Color || undefined;
 }
+

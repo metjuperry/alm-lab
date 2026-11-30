@@ -1,31 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Grid, NestedControlRenderer, useEventEmitter, usePcfContext } from "@talxis/base-controls";
-import {
-  Dataset,
-  DatasetConstants,
-  MemoryDataProvider,
-  type ICommand,
-  type IColumn,
-  type IRawRecord,
-} from "@talxis/client-libraries";
+import { Grid, NestedControlRenderer, useCodeAppDataset, useEventEmitter, usePcfContext } from "@talxis/base-controls";
+import type { ICommand, IColumn } from "@talxis/client-libraries";
 import { RecordCards } from "@/components/RecordCards";
 import { useIsPhone } from "@/hooks/UseIsPhone";
-import { getEntity } from "@/providers/pcf-host";
 import { useToast } from "@/hooks/use-toast";
+import { hasRecordPage } from "@/utils/Entities";
+
+/** A column by name; the table's schema supplies its type, label and choices. Anything set here wins. */
+export type GridColumn = Partial<IColumn> & { name: string };
 
 type RecordGridProps = {
-  /** Rows the page already loaded through the generated services; undefined while loading. */
-  rows: IRawRecord[] | undefined;
-  columns: IColumn[];
-  /** A table registered in entities.ts; its primary columns key the rows. */
+  /** A table registered in utils/Entities.ts. */
   entityName: string;
+  /** Keep this array stable (define it at module level): the dataset is built from it once. */
+  columns: GridColumn[];
+  /** Only the records matching it (e.g. one item's transactions); set once, when the grid mounts. */
+  filter?: ComponentFramework.PropertyHelper.DataSetApi.FilterExpression;
+  /** The starting sort order; the user can re-sort from the column headers. */
+  sorting?: ComponentFramework.PropertyHelper.DataSetApi.SortStatus[];
   /** Class put on every AG Grid row, e.g. as a stable hook for UI tests. */
   rowClassName?: string;
-  /** Buttons for the grid's ribbon, ahead of Refresh (e.g. "New Item"). The ribbon is shown when
-   *  this or onRefresh is given. */
+  /** Buttons for the grid's ribbon, ahead of the dataset's own (Refresh, ...). The ribbon is shown
+   *  when there are any. */
   commands?: GridCommand[];
-  /** What the ribbon's Refresh does: the rows come from the page, so it re-queries them. */
-  onRefresh?: () => unknown;
+  /** Changing it reloads the records, e.g. after the page created one. */
+  reloadKey?: unknown;
 };
 
 type GridCommand = {
@@ -54,56 +53,42 @@ function toCommand({ id, label, icon, onExecute }: GridCommand): ICommand {
   };
 }
 
-// A read-only TALXIS base-controls Grid over data the code app already has: a MemoryDataProvider
-// holds the rows (there's no Dataverse Web API behind a code app's PCF context). Record names link
-// to the entity's page when it has one, opened like any control would: context.navigation.openForm.
-// With `commands`/`onRefresh` it carries the dataset ribbon on top, like a model-driven grid: the
-// commands come from the dataset (its defaults plus ours, through the onRetrieveRecordCommand
-// interceptor) and are shown by base controls' Ribbon control.
-export function RecordGrid({ rows, columns, entityName, rowClassName, commands, onRefresh }: RecordGridProps) {
+// A TALXIS base-controls Grid over one of the app's tables: the dataset comes from CodeAppProvider
+// (useCodeAppDataset), so the records are read through the table's generated service, and sorting,
+// filtering and paging run on the server. Record names link to the table's page when it has one,
+// opened like any control would: context.navigation.openForm. With `commands` it carries the dataset
+// ribbon on top, like a model-driven grid: our commands plus the dataset's own (Refresh re-queries).
+export function RecordGrid({ entityName, columns, filter, sorting, rowClassName, commands, reloadKey }: RecordGridProps) {
   const context = usePcfContext();
-  const entity = getEntity(entityName);
-  if (!entity) throw new Error(`RecordGrid: '${entityName}' isn't registered in entities.ts`);
+  const toast = useToast();
+  const isPhone = useIsPhone();
+  const canOpen = hasRecordPage(entityName);
+  const dataset = useCodeAppDataset(entityName, { columns });
 
-  // The interceptor below is set once; it must still see the latest handlers
+  // The interceptor below is set once; it must still see the latest commands
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
-  const onRefreshRef = useRef(onRefresh);
-  onRefreshRef.current = onRefresh;
-  const showRibbon = !!commands || !!onRefresh;
-  const isPhone = useIsPhone();
+  const showRibbon = !!commands;
 
-  // Opens a record like any control would; a failure (no page for it) is reported, not left unhandled
-  const toast = useToast();
-  const openRecord = (id: string) => {
-    context.navigation
-      .openForm({ entityName: entity.logicalName, entityId: id })
-      .catch((err) => toast.error("Failed to open the record: " + String(err)));
-  };
-
-  const [dataset] = useState(() => {
-    // LogicalName becomes the entity type of opened records (the metadata type comes from Xrm's)
-    const metadata = {
-      LogicalName: entity.logicalName,
-      PrimaryIdAttribute: entity.primaryIdAttribute,
-      PrimaryNameAttribute: entity.primaryNameAttribute,
-    };
-    const dataset = new Dataset(new MemoryDataProvider({ dataSource: [], metadata }));
-    dataset.setColumns(columns);
-    // A memory provider doesn't open records itself; hand them to the context like a form would
-    dataset.setInterceptor("onOpenDatasetItem", (entityReference) => openRecord(entityReference.id.guid));
+  useState(() => {
+    const provider = dataset.getDataProvider();
+    if (filter) provider.setFiltering(filter);
+    if (sorting) provider.setSorting(sorting);
     dataset.setInterceptor("onRetrieveRecordCommand", async (options, defaultAction) => {
       const defaults = await defaultAction(options);
-      // The dataset's own Refresh would re-read the provider's rows; ours re-queries the page's data
-      const standard = defaults.map((command) =>
-        command.commandId === DatasetConstants.REFRESH_COMMAND_ID && onRefreshRef.current
-          ? { ...command, execute: async () => void (await onRefreshRef.current?.()) }
-          : command
-      );
-      return [...(commandsRef.current ?? []).map(toCommand), ...standard];
+      return [...(commandsRef.current ?? []).map(toCommand), ...defaults];
     });
-    return dataset;
   });
+
+  // A failed load shows in the grid; say it as a toast too, as the rest of the app does
+  useEventEmitter(dataset, "onError", (errorMessage: string) => {
+    toast.error("Failed to load the records: " + errorMessage);
+  });
+
+  // The cards (phones) don't load the dataset themselves, and the page may ask for a reload
+  useEffect(() => {
+    void dataset.refresh();
+  }, [dataset, reloadKey]);
 
   // The ribbon's commands, asked from the dataset again whenever it has new data (their state, e.g.
   // Save, follows it); null until the first answer
@@ -116,21 +101,17 @@ export function RecordGrid({ rows, columns, entityName, rowClassName, commands, 
   }, [showRibbon, loadRibbonCommands]);
   useEventEmitter(dataset, "onNewDataLoaded", () => showRibbon && loadRibbonCommands());
 
-  // New query results replace the provider's rows; refresh() is what makes the grid re-read them.
-  useEffect(() => {
-    if (!rows) return;
-    dataset.setDataSource(rows);
-    void dataset.refresh();
-  }, [dataset, rows]);
-
   // A phone has no room for a table: the same records as cards (see RecordCards)
   const grid = isPhone ? (
     <RecordCards
       dataset={dataset}
-      columns={columns}
       onOpen={
-        entity.formPath
-          ? openRecord
+        canOpen
+          ? (id) => {
+              void context.navigation
+                .openForm({ entityName, entityId: id })
+                .then(undefined, (err) => toast.error("Failed to open the record: " + String(err)));
+            }
           : undefined
       }
     />
@@ -140,7 +121,7 @@ export function RecordGrid({ rows, columns, entityName, rowClassName, commands, 
       parameters={{
         Grid: dataset,
         SelectableRows: { raw: "none" },
-        EnableNavigation: { raw: !!entity.formPath },
+        EnableNavigation: { raw: canOpen },
         EnableOptionSetColors: { raw: true },
       }}
       onOverrideComponentProps={(props) => ({ ...props, rowClass: rowClassName })}

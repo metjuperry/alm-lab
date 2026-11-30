@@ -1,23 +1,22 @@
-import { useMemo, useReducer, useState, type ReactNode } from "react";
+import { useReducer, useState, type ReactNode } from "react";
 import { CommandBar } from "@fluentui/react";
 import { Body1, Tab, TabList, Title3, mergeClasses } from "@fluentui/react-components";
 import { Form, useEventEmitter, useForm } from "@talxis/base-controls";
 import { RecordForm } from "@/components/RecordForm";
-import { RecordFormFields, type FormField, type LookupRecord } from "@/components/RecordFormFields";
-import { getEntity } from "@/providers/pcf-host";
+import { RecordFormFields, type FormField } from "@/components/RecordFormFields";
+import { CodeAppDataSources } from "@talxis/client-libraries";
 import { useStyles } from "@/styles/RecordDetailForm.styles";
 
 /** A tab after the General one; its content can be anything, e.g. a grid of the record's children. */
 type DetailTab = { id: string; label: string; content: ReactNode };
 
 type RecordDetailFormProps = {
-  /** The table the record belongs to (registered in entities.ts). */
+  /** The table the record belongs to (registered in utils/Entities.ts). */
   entityName: string;
-  /** The record being shown; keep it stable (memoize it): a new object reloads the form. */
-  record: { id: string; values: Record<string, unknown> };
+  /** The record shown; the form loads it through the table's generated service. */
+  recordId: string;
   /** Keep this array stable (define it at module level): the form is built from it. */
   fields: FormField[];
-  lookupRecords?: Record<string, LookupRecord[]>;
   /** Columns the General tab's fields are spread over. */
   columnCount?: number;
   /** The record's name, shown as the header's title. */
@@ -26,29 +25,33 @@ type RecordDetailFormProps = {
   onBack?: () => void;
   /** Extra content on the right of the header, e.g. a record-level action. */
   headerExtras?: ReactNode;
-  /** Saves the changed fields; throw to keep the edits (the caller reports the failure). */
-  onSave: (values: Record<string, unknown>) => Promise<unknown>;
+  /** Changing it reloads the record, e.g. after a transaction changed its quantity. */
+  reloadKey?: unknown;
+  /** Runs after a successful save, e.g. to refresh what else shows the record. */
+  onSaved?: () => void;
+  /** A save the server refused, with its message; the form keeps the edits. */
+  onSaveFailed?: (message: string) => void;
   tabs?: DetailTab[];
 };
 
 // An editable detail form for one record, laid out like a model-driven form: a ribbon on top (Back,
 // Save, Reset), a header card with the record's title, its saved/unsaved state and the tab strip,
-// and the active tab's content below. The fields are validated by their columns on Save (see
-// RecordForm). Once the caller has saved and handed in the refreshed record, the form reloads.
+// and the active tab's content below. The form loads and saves the record itself (see RecordForm),
+// validating the fields by their columns on Save.
 export function RecordDetailForm({
   entityName,
-  record,
+  recordId,
   fields,
-  lookupRecords,
   columnCount,
   title,
   onBack,
   headerExtras,
-  onSave,
+  reloadKey,
+  onSaved,
+  onSaveFailed,
   tabs = [],
 }: RecordDetailFormProps) {
   const styles = useStyles();
-  const columns = useMemo(() => fields.map((field) => field.column), [fields]);
   // Held out here, not in the form, so the tab survives the form reloading after a save
   const [activeTab, setActiveTab] = useState("general");
 
@@ -61,7 +64,6 @@ export function RecordDetailForm({
       content: (
         <RecordFormFields
           fields={fields}
-          lookupRecords={lookupRecords}
           columnCount={columnCount}
           sectionLabel="General"
         />
@@ -82,7 +84,7 @@ export function RecordDetailForm({
   const current = allTabs.find((tab) => tab.id === activeTab) ?? allTabs[0];
 
   return (
-    <RecordForm entityName={entityName} columns={columns} record={record} onSave={onSave}>
+    <RecordForm entityName={entityName} fields={fields} recordId={recordId} reloadKey={reloadKey} onSaved={onSaved} onSaveFailed={onSaveFailed}>
       <div className={styles.root}>
         <div className={styles.ribbon}>
           <FormRibbon onBack={onBack} />
@@ -95,7 +97,7 @@ export function RecordDetailForm({
                   <Title3 as="h1">{title}</Title3>
                   <SaveStatus />
                 </div>
-                <Body1 className={styles.subtitle}>{getEntity(entityName)?.displayName}</Body1>
+                <Body1 className={styles.subtitle}>{CodeAppDataSources.get(entityName)?.metadata.getDisplayCollectionName()}</Body1>
               </div>
               {headerExtras && <div className={styles.extras}>{headerExtras}</div>}
             </div>

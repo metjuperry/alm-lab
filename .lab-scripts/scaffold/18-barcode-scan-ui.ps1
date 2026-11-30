@@ -44,6 +44,41 @@ if (-not (Get-LabValue 'barcodeScanUiScaffolded')) {
         Write-Host "  ✓ components/$component.tsx (+ styles/$component.styles.ts)" -ForegroundColor Green
     }
 
+    # The Product table joins the app's data sources (utils/Entities.ts, CP09), so base controls know it: the
+    # Receive screen's new item links to its Product through the item's product lookup.
+    $entitiesPath = "$appSrc/utils/Entities.ts"
+    if (-not (Test-Path $entitiesPath)) {
+        throw "$entitiesPath not found - run CP09 first."
+    }
+    $entities = Get-Content $entitiesPath -Raw
+
+    if ($entities.Contains("${prefixPascal}_productsService")) {
+        Write-Host "  ✓ utils/Entities.ts (products already registered)" -ForegroundColor Green
+    } else {
+        $serviceAnchor = @"
+import { ${prefixPascal}_warehousetransactionsService } from "@/generated/services/${prefixPascal}_warehousetransactionsService";
+"@
+        $schemaAnchor = 'import warehouseTransactionsSchema from "../../.power/schemas/dataverse/warehousetransactions.Schema.json";'
+        $sourceAnchor = "  { service: ${prefixPascal}_warehousetransactionsService, schema: warehouseTransactionsSchema },"
+        foreach ($anchor in @($serviceAnchor, $schemaAnchor, $sourceAnchor)) {
+            if (-not $entities.Contains($anchor)) { throw "utils/Entities.ts: anchor not found ($anchor) - CP09 template may have changed." }
+        }
+        $entities = $entities.Replace($serviceAnchor, @"
+$serviceAnchor
+import { ${prefixPascal}_productsService } from "@/generated/services/${prefixPascal}_productsService";
+"@)
+        $entities = $entities.Replace($schemaAnchor, @"
+$schemaAnchor
+import productsSchema from "../../.power/schemas/dataverse/products.Schema.json";
+"@)
+        $entities = $entities.Replace($sourceAnchor, @"
+$sourceAnchor
+  { service: ${prefixPascal}_productsService, schema: productsSchema },
+"@)
+        Set-Content -Path $entitiesPath -Value $entities -Encoding UTF8 -NoNewline
+        Write-Host "  ✓ utils/Entities.ts (products registered)" -ForegroundColor Green
+    }
+
     $detailPagePath = "$appSrc/pages/WarehouseItemDetail.tsx"
     if (-not (Test-Path $detailPagePath)) {
         throw "$detailPagePath not found - run CP09 first."
@@ -63,11 +98,18 @@ import { ${prefixPascal}_productsService } from "@/generated/services/${prefixPa
         if (-not $detailPage.Contains($importAnchor)) { throw "WarehouseItemDetail.tsx: import anchor not found - CP09 template may have changed." }
         $detailPage = $detailPage.Replace($importAnchor, $importReplacement)
 
+        # The page reads just the item's name for its header (the form loads the item itself); the
+        # linked product's id comes along from now on.
+        $selectAnchor = "{ select: [`"${PublisherPrefix}_warehouseitemid`", `"${PublisherPrefix}_name`"] }"
+        $selectReplacement = "{ select: [`"${PublisherPrefix}_warehouseitemid`", `"${PublisherPrefix}_name`", `"_${PublisherPrefix}_productid_value`"] }"
+        if (-not $detailPage.Contains($selectAnchor)) { throw "WarehouseItemDetail.tsx: select anchor not found - CP09 template may have changed." }
+        $detailPage = $detailPage.Replace($selectAnchor, $selectReplacement)
+
         # The linked-product lookup is a hook, so it has to run on every render alongside the
         # page's other hooks - it can't be declared further down next to the JSX that uses it,
         # since that JSX sits after the itemLoading/!item early returns.
-        $mutationAnchor = '  const createTxMutation = useMutation({'
-        $mutationReplacement = @"
+        $hookAnchor = '  if (itemLoading) {'
+        $hookReplacement = @"
   const linkedProductId = item?._${PublisherPrefix}_productid_value;
   const { data: linkedProduct } = useQuery({
     queryKey: ["linkedProduct", linkedProductId],
@@ -78,32 +120,36 @@ import { ${prefixPascal}_productsService } from "@/generated/services/${prefixPa
     enabled: !!linkedProductId,
   });
 
-$mutationAnchor
+$hookAnchor
 "@
-        if (-not $detailPage.Contains($mutationAnchor)) { throw "WarehouseItemDetail.tsx: mutation anchor not found - CP09 template may have changed." }
-        $detailPage = $detailPage.Replace($mutationAnchor, $mutationReplacement)
+        if (-not $detailPage.Contains($hookAnchor)) { throw "WarehouseItemDetail.tsx: loading anchor not found - CP09 template may have changed." }
+        $detailPage = $detailPage.Replace($hookAnchor, $hookReplacement)
 
         # The scan button and the linked product go into the detail form's header (its headerExtras
         # slot, on the right of the record title), reusing the page's own inline/muted/name styles
-        # (styles/WarehouseItemDetail.styles.ts), so the patch needs no new style entries.
-        $headerAnchor = '            onBack={() => navigate("/items")}'
+        # (styles/WarehouseItemDetail.styles.ts), so the patch needs no new style entries. Linking a
+        # product reloads the form, which shows the product lookup.
+        $headerAnchor = '          onBack={() => navigate("/items")}'
         $headerReplacement = @"
-            headerExtras={
-              <>
-                <BarcodeScanDialog
-                  itemId={id!}
-                  currentProductId={linkedProductId}
-                  onLinked={() => queryClient.invalidateQueries()}
-                />
-                {linkedProduct && (
-                  <div className={styles.inline} data-testid="linked-product-name">
-                    <LinkedProductImage productId={linkedProductId!} />
-                    <Body1 className={styles.muted}>Linked product:</Body1>
-                    <Body1 className={styles.name}>{linkedProduct.${PublisherPrefix}_name}</Body1>
-                  </div>
-                )}
-              </>
-            }
+          headerExtras={
+            <>
+              <BarcodeScanDialog
+                itemId={id!}
+                currentProductId={linkedProductId}
+                onLinked={() => {
+                  setItemVersion((version) => version + 1);
+                  void queryClient.invalidateQueries();
+                }}
+              />
+              {linkedProduct && (
+                <div className={styles.inline} data-testid="linked-product-name">
+                  <LinkedProductImage productId={linkedProductId!} />
+                  <Body1 className={styles.muted}>Linked product:</Body1>
+                  <Body1 className={styles.name}>{linkedProduct.${PublisherPrefix}_name}</Body1>
+                </div>
+              )}
+            </>
+          }
 $headerAnchor
 "@
         if (-not $detailPage.Contains($headerAnchor)) { throw "WarehouseItemDetail.tsx: header anchor not found - CP09 template may have changed." }

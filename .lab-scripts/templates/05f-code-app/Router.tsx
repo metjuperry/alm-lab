@@ -9,8 +9,7 @@ import WarehouseItemDetailPage from "@/pages/WarehouseItemDetail"
 import TransactionsPage from "@/pages/Transactions"
 import LocationsPage from "@/pages/Locations"
 import NotFoundPage from "@/pages/not-found"
-import { registerEntities, setHostNavigate } from "@/providers/pcf-host"
-import { warehouseEntities } from "@/utils/Entities"
+import { setHostNavigate } from "@/utils/Entities"
 
 // IMPORTANT: Do not remove or modify the code below!
 // Normalize basename when hosted in Power Apps
@@ -40,7 +39,6 @@ export const router = createBrowserRouter([
   basename: BASENAME // IMPORTANT: Set basename for proper routing when hosted in Power Apps
 })
 
-// What TALXIS base controls need from this app: the warehouse tables, and in-app navigation for
-// opening their records (context.navigation.openForm)
-registerEntities(...warehouseEntities)
+// Opening a record from TALXIS base controls (context.navigation.openForm) navigates in the app
 setHostNavigate((path) => router.navigate(path))
+

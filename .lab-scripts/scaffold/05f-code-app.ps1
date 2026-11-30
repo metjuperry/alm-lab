@@ -25,6 +25,9 @@
 # Lists are TALXIS base-controls Grids with a dataset ribbon (New / Refresh); records are created
 # in dialogs and edited on the item page through base-controls Forms (ribbon, header, tabs), validated
 # by their columns — the same Dataverse controls as PCF — on the pp-app-code starter's Fluent UI shell.
+# Base controls reach Dataverse through CodeAppProvider: it takes each table's generated service and
+# its .power schema, so grids, forms and lookups read and write through the services and know the
+# tables' columns, choices and lookup targets without asking Dataverse for metadata.
 # All three tables get their own page; locations additionally resolve the item's location
 # lookup (list column, detail form field, New Item picker) and show a per-location item count.
 # The app opens on a Home screen of big quick-action tiles for the same floor worker on a phone:
@@ -121,13 +124,15 @@ Write-Host "  ✓ Data source: ${PublisherPrefix}_warehouselocation" -Foreground
 # toasts (useToast) and react-query. We add the real warehouse screens on top of it: an
 # items list, an item detail page with its transactions, a global transactions ledger, and
 # a locations list — then wire them into the router/nav and drop the now-superseded demo page.
-# Lists and form fields are TALXIS base controls, which the starter already wires to a PCF context;
-# lab components adapt them to a code app: RecordGrid feeds a Grid (or, on phones, RecordCards) from
-# rows the page loaded through the generated services and carries the dataset ribbon; RecordForm wraps
-# a base-controls Form over one in-memory record, RecordFormDialog builds the create dialogs on it and
-# RecordDetailForm the item's editable detail form (both validate through the fields' columns, sharing
-# RecordFormFields); RecordLookup searches an in-memory list instead of Dataverse views; and
-# servicePayload hands Dataverse-shaped records to the generated services.
+# Lists and form fields are TALXIS base controls. providers/pcf-provider.tsx replaces the starter's
+# PCF context with CodeAppProvider over the warehouse tables (utils/Entities.ts: each table's
+# generated service and schema), and lab components lay the controls out: RecordGrid shows a table
+# through useCodeAppDataset as a Grid (or, on phones, RecordCards) with the dataset ribbon; RecordForm
+# wraps a base-controls Form whose CodeAppStrategy loads and saves one record through its service,
+# RecordFormDialog builds the create dialogs on it and RecordDetailForm the item's editable detail form
+# (both validate through the columns, sharing RecordFormFields). Lookups are the stock base-controls
+# Lookup, which searches its table through CodeAppProvider. The quick actions call the generated
+# services directly (servicePayload hands them Dataverse-shaped records).
 # Full sources: .lab-scripts/templates/05f-code-app/
 
 Write-Host "`n── Code App Pages ──" -ForegroundColor Cyan
@@ -148,6 +153,7 @@ foreach ($file in @(
     @{ Template = "RecordValues.ts";          Target = "utils/RecordValues.ts" },
     @{ Template = "OptionSets.ts";             Target = "utils/OptionSets.ts" },
     @{ Template = "Entities.ts";               Target = "utils/Entities.ts" },
+    @{ Template = "PcfProvider.tsx";           Target = "providers/pcf-provider.tsx" },
     @{ Template = "PageHeader.tsx";            Target = "components/PageHeader.tsx" },
     @{ Template = "PageHeader.styles.ts";      Target = "styles/PageHeader.styles.ts" },
     @{ Template = "UseIsPhone.ts"; Target = "hooks/UseIsPhone.ts" },
@@ -164,7 +170,6 @@ foreach ($file in @(
     # Base controls' icon font, served by the app itself: the code app CSP blocks Microsoft's font CDN
     @{ Template = "FabricConfig.ts";           Target = "utils/FabricConfig.ts" },
     @{ Template = "vite.config.ts";            Target = "../vite.config.ts" },
-    @{ Template = "RecordLookup.tsx";          Target = "components/RecordLookup.tsx" },
     @{ Template = "UsePickItems.ts"; Target = "hooks/UsePickItems.ts" },
     @{ Template = "StockTransactions.ts"; Target = "utils/StockTransactions.ts" },
     @{ Template = "MobilePage.tsx"; Target = "components/mobile/MobilePage.tsx" },
@@ -223,6 +228,21 @@ Pop-Location
 
 # Drop the now-superseded counter-demo home page (and its styles) — the router no longer references it
 Remove-Item "$appSrc/pages/home.tsx", "$appSrc/pages/home.styles.ts" -ErrorAction SilentlyContinue
+
+# The starter's pcf-host.ts answered entity metadata and record navigation by hand; CodeAppProvider
+# (providers/pcf-provider.tsx above) does both now
+Remove-Item "$appSrc/providers/pcf-host.ts" -ErrorAction SilentlyContinue
+
+# utils/Entities.ts imports the tables' .power schemas (JSON) for CodeAppProvider
+$tsconfigPath = "src/Apps.WarehousePicking/tsconfig.app.json"
+$tsconfig = Get-Content $tsconfigPath -Raw
+if (-not $tsconfig.Contains('"resolveJsonModule"')) {
+    $tsconfigAnchor = '"moduleDetection": "force",'
+    if (-not $tsconfig.Contains($tsconfigAnchor)) { throw "tsconfig.app.json: $tsconfigAnchor not found - the pp-app-code starter may have changed." }
+    $tsconfig = $tsconfig.Replace($tsconfigAnchor, "$tsconfigAnchor`n    `"resolveJsonModule`": true,")
+    Set-Content -Path $tsconfigPath -Value $tsconfig -Encoding UTF8 -NoNewline
+}
+Write-Host "  ✓ tsconfig.app.json (JSON imports for the table schemas)" -ForegroundColor Green
 
 # Point App.tsx at the lab's Router.tsx (the starter's router.tsx was dropped above)
 (Get-Content "$appSrc/App.tsx" -Raw) -replace 'from "@/router"', 'from "@/Router"' | Set-Content "$appSrc/App.tsx" -NoNewline

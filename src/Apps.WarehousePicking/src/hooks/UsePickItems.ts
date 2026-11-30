@@ -68,12 +68,6 @@ export function usePickItems() {
   });
 
   const items = useMemo(() => toPickItems(itemsQuery.data ?? [], locations ?? []), [itemsQuery.data, locations]);
-  // For a location lookup (id and name)
-  const locationRecords = useMemo(
-    () => (locations ?? []).map((loc: Lab_warehouselocations) => ({ id: loc.lab_warehouselocationid, name: loc.lab_name ?? "" })),
-    [locations]
-  );
-
-  return { items, locationRecords, isLoading: itemsQuery.isLoading, error: itemsQuery.error };
+  return { items, isLoading: itemsQuery.isLoading, error: itemsQuery.error };
 }
 
