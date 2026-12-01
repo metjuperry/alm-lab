@@ -133,7 +133,7 @@
           "x-ms-dataverse-navigation-properties": [
             "lab_itemid"
           ],
-          "x-ms-dataverse-targets": [
+          "x-talxis-targets": [
             "lab_warehouseitem"
           ]
         },

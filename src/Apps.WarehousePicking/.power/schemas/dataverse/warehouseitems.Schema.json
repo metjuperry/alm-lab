@@ -204,7 +204,7 @@
           "x-ms-dataverse-navigation-properties": [
             "lab_locationid"
           ],
-          "x-ms-dataverse-targets": [
+          "x-talxis-targets": [
             "lab_warehouselocation"
           ]
         },
@@ -269,7 +269,7 @@
           "x-ms-dataverse-navigation-properties": [
             "lab_productid"
           ],
-          "x-ms-dataverse-targets": [
+          "x-talxis-targets": [
             "lab_product"
           ]
         },
