@@ -1,61 +1,39 @@
-# Temporary: checks that this repository's pull request runs can sign in to the Claude API
-# through Workload Identity Federation. Delete once the agentic review runs.
-# The IDs come from repository variables (Settings > Secrets and variables > Actions > Variables).
-name: wif-test
-
-on:
-  pull_request:
-  workflow_dispatch:
-
+# .github/workflows/anthropic-wif-test.yml
+# Sends Claude one message on each run. Delete this file after testing.
+name: anthropic-wif-test
+on: push
 permissions:
   id-token: write
   contents: read
-
 jobs:
-  wif-test:
+  call-claude:
     runs-on: ubuntu-latest
-    env:
-      ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
-      ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
-      ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-      ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
     steps:
-      - name: Fetch the GitHub OIDC token
+      - name: Fetch GitHub OIDC token
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const token = await core.getIDToken('https://api.anthropic.com');
+            core.setSecret(token);
+            core.exportVariable('JWT', token);
+      - name: Exchange for an Anthropic access token and call Claude
         run: |
-          curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" \
-            | jq -r .value > /tmp/gha-jwt
-          # The subject the federation rule has to match (claims only, not the token).
-          cut -d. -f2 /tmp/gha-jwt | tr '_-' '/+' | base64 -d 2>/dev/null | jq '{sub, aud, repository_owner, event_name}' || true
-
-      - name: Exchange it for an Anthropic access token
-        run: |
-          jq -n --arg jwt "$(cat /tmp/gha-jwt)" '{
-              grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-              assertion: $jwt,
-              federation_rule_id: env.ANTHROPIC_FEDERATION_RULE_ID,
-              organization_id: env.ANTHROPIC_ORGANIZATION_ID,
-              service_account_id: env.ANTHROPIC_SERVICE_ACCOUNT_ID,
-              workspace_id: env.ANTHROPIC_WORKSPACE_ID
-            }' > /tmp/exchange.json
-          curl -sS https://api.anthropic.com/v1/oauth/token \
-            -H "content-type: application/json" -d @/tmp/exchange.json > /tmp/token.json
-          ACCESS_TOKEN=$(jq -r '.access_token // empty' /tmp/token.json)
-          if [ -z "$ACCESS_TOKEN" ]; then
-            echo "Exchange failed. See the authentication history in the Claude Console for the reason."
-            jq '{type, error}' /tmp/token.json
-            exit 1
-          fi
-          echo "::add-mask::$ACCESS_TOKEN"
-          echo "ACCESS_TOKEN=$ACCESS_TOKEN" >> "$GITHUB_ENV"
-          echo "Exchange OK, token expires in $(jq -r .expires_in /tmp/token.json) seconds."
-
-      - name: Call Claude once
-        run: |
-          curl -sS https://api.anthropic.com/v1/messages \
+          ACCESS_TOKEN=$(curl -sS https://api.anthropic.com/v1/oauth/token \
+            -H "content-type: application/json" \
+            --data @- <<JSON | jq -er '.access_token // error(tojson)'
+          {
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": "$JWT",
+            "federation_rule_id": "fdrl_011GVLoikEXUX8kuRshzUtVu",
+            "organization_id": "0b486480-c641-4008-99bc-fc50b3274765",
+            "service_account_id": "svac_01JjtDA98kxdeyHtKAqBh5tR",
+            "workspace_id": "wrkspc_012NWiby6Zb7NJUFXLrTtNTn"
+          }
+          JSON
+          ) && curl -sS https://api.anthropic.com/v1/messages \
             -H "authorization: Bearer $ACCESS_TOKEN" \
             -H "anthropic-version: 2026-10-21" \
             -H "content-type: application/json" \
-            -d '{"model": "claude-haiku-5-5", "max_tokens": 50,
-                 "messages": [{"role": "user", "content": "Reply with: WIF works."}]}' \
-            | jq '{model, text: .content[0].text, error}'
+            --data '{"model": "claude-sonnet-5-5", "max_tokens": 1024,
+              "messages": [{"role": "user", "content": "Hello, Claude"}]}' \
+            | jq -e 'if .type == "error" then error(tojson) else . end'
