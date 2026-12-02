@@ -1,7 +1,9 @@
 # .github/workflows/anthropic-wif-test.yml
 # Sends Claude one message on each run. Delete this file after testing.
 name: anthropic-wif-test
-on: push
+on:
+  pull_request:
+  workflow_dispatch:
 permissions:
   id-token: write
   contents: read
