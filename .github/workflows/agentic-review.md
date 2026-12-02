@@ -1,5 +1,5 @@
 ---
-description: Reviews every pull request against the app's architecture cookbook and comments on what the build and the tests cannot see.
+description: Reviews every pull request against our engineering cookbook and comments on what the build and the tests cannot see.
 
 on:
   pull_request:
@@ -39,27 +39,31 @@ is correct for this app, and whether it fits how the app is built.
 
 ## Before you read the diff
 
-1. Read `.github/review/ARCHITECTURE.md`. It is the cookbook for this repository: where business
-   rules live, where security lives, how components are created and how tests are kept.
-2. Read the pull request title and description to learn what the change is meant to do.
+1. Read `.github/review/ARCHITECTURE.md`. It is our engineering cookbook: how we split a
+   repository, where business rules and security live, how components are created and how tests
+   are kept. It applies to any of our apps.
+2. Learn this repository's real layout: list the projects in the root `*.slnx` or `*.sln` file and
+   read each project's `<ProjectType>`. The repository's own convention wins over the cookbook's
+   defaults, so judge the change against the layout you find.
+3. Read the pull request title and description to learn what the change is meant to do.
 
 ## What to look for
 
 Compare every changed file with the cookbook and with the code that already exists. Look in
 particular for these four things, and check the surrounding code, not only the diff:
 
-- **A rule in a second place.** The change decides something the server already decides, for
-  example a stock or quantity check in the picking app or a form script while
-  `ValidateWarehouseTransactionPlugin` already enforces it. Name the existing place, with its
-  file path.
+- **A rule in a second place.** The change decides in a front end (a code app, a form script, a
+  page) something a plugin already decides on the server, or writes a rule that already exists
+  elsewhere. Find the existing rule and name its file and class.
 - **A test that got weaker.** An assertion in this pull request is less exact than before (an
   exact value became a range, a not-negative check or a removed assertion), or a test was changed
   in the same pull request that changed the behaviour it guards. Quote the old and the new line.
-- **Wider access than the change needs.** A role in `src/Solutions.Security/Roles/` gains a
-  privilege, or a front end filters data that the server should never have sent. Say which
-  privilege and which role.
-- **Something defined twice.** A new component, helper, constant or theme duplicates one that
-  already exists. Name both.
+- **Wider access than the change needs.** A security role gains a privilege or a deeper access
+  level, or a front end filters data that the server should never have sent. Say which privilege,
+  which role and why the change does or does not need it.
+- **Something defined twice, or in the wrong home.** A new table, component, helper, constant or
+  theme duplicates one that already exists, or a component sits in a solution that does not hold
+  its concern in this repository. Name both places.
 
 Mention anything else only when it would break the app for its users or expose data.
 
