@@ -9,7 +9,11 @@ permissions:
   contents: read
   pull-requests: read
 
-engine: claude
+engine:
+  id: claude
+  model: claude-sonnet-5-5
+
+max-turns: 30
 
 tools:
   github:
