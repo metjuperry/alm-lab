@@ -8,10 +8,20 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  id-token: write
 
 engine:
   id: claude
   model: claude-sonnet-5-5
+  # Signs in with GitHub's OIDC token through Anthropic Workload Identity Federation: no API key is stored.
+  # The federation rule matches repo:metjuperry@18303910/alm-lab@1338357100:pull_request only.
+  auth:
+    type: github-oidc
+    provider: anthropic
+    federation-rule-id: fdrl_011GVLoikEXUX8kuRshzUtVu
+    organization-id: 0b486480-c641-4008-99bc-fc50b3274765
+    service-account-id: svac_01JjtDA98kxdeyHtKAqBh5tR
+    workspace-id: wrkspc_012NWiby6Zb7NJUFXLrTtNTn
 
 max-turns: 30
 
