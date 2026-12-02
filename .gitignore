@@ -23,3 +23,6 @@ Thumbs.db
 
 # playwright-cli (browser automation) scratch files
 .playwright-cli/
+
+# Vite build cache
+.vite/
