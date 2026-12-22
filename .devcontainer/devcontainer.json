@@ -4,7 +4,10 @@
   // brings the tools up to date on every start.
   "image": "ghcr.io/talxis/tools-agentbox/image:latest",
   "features": {
-    "ghcr.io/devcontainers/features/sshd:1": {}
+    "ghcr.io/devcontainers/features/sshd:1": {},
+    "ghcr.io/github/copilot-host/copilotd:0": {
+      "repositories": "TALXIS/agentbox"
+    }
   },
   "customizations": {
     // The first screen LAB-GUIDE.md describes: the guide rendered on the left, Copilot Chat on the
