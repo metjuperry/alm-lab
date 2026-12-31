@@ -189,6 +189,7 @@ Add `--profile <environment profile>` to each `txc` command when more than one e
 | An unknown environment or an empty value stops the deployment before the first import | Half-configured flows fail much later, and quietly |
 | A solution with settings is imported even when its version is unchanged | Package Deployer would skip it, and the new values with it |
 | `ConnectorId` of a custom connector is the environment's own id (`shared_lab-5f...`) | The id differs per environment. The package writes it into the flows too, where Dataverse doesn't resolve it |
+| Flows that ship turned on are turned on after the import, or the deployment fails | An import leaves an existing flow as it is, so one first deployed without connections would stay off |
 | Connections in Test are shared (**Can use**) with the deployment app | It turns the flows on, so it must be allowed to use their connections |
 | No secrets in these files | Connection ids grant nothing by themselves. For a secret, use an environment variable backed by Azure Key Vault |
 

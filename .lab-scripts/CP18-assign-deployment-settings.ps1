@@ -210,6 +210,7 @@ The package now carries each environment's connections and environment variable 
 - add the lab_teamsrecipient environment variable; the enrichproducts flow reads its Teams recipient from it
 - Packages.Main: read PkgAssets/DeploymentSettings/<environment>/<solution>.json, stop before importing anything when a value is missing, and point the flows at the environment's custom connector
 - Packages.Main: import a solution that has settings even when its version is unchanged, so a settings-only change lands
+- Packages.Main: turn on the flows that ship turned on, because an import leaves an existing flow off
 - add the settings files for Dev and Test
 ## Testing
 - dotnet build --nologo --verbosity quiet passes from the repository root

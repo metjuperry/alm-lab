@@ -38,3 +38,4 @@
     <ZipDirectory SourceDirectory="$(_PackedFolder)" DestinationFile="$(SolutionPackageZipFilePath)" Overwrite="true" />
   </Target>
 </Project>
+

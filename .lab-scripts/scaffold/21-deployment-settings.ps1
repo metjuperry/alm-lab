@@ -68,16 +68,24 @@ if (-not (Get-LabValue 'deploymentSettingsScaffolded')) {
     $extensionPath = "src/Packages.Main/PackageImportExtension.cs"
     $extension = (Get-Content -Raw $extensionPath).Replace("`r`n", "`n")
     if (-not $extension.Contains("_deploymentSettings")) {
-        # The two methods replace the empty InitializeCustomExtension the pp-package template left.
-        $stub = "        public override void InitializeCustomExtension()`n        {`n        }`n"
-        $class = "    public class PackageImportExtension : ImportExtension`n    {`n"
-        if (-not $extension.Contains($stub) -or -not $extension.Contains($class)) {
-            throw "$extensionPath is not the template's any more - add the code in .lab-scripts/templates/21-deployment-settings/InitializeCustomExtension.cs by hand."
+        # Two of the empty methods the pp-package template left get a body; the class gets a field.
+        $templates = "$PSScriptRoot/../templates/21-deployment-settings"
+        $replacements = [ordered]@{
+            "        public override void InitializeCustomExtension()`n        {`n        }`n" =
+                (Get-Content -Raw "$templates/InitializeCustomExtension.cs").Replace("`r`n", "`n")
+            "        public override bool AfterPrimaryImport()`n        {`n            return true;`n        }`n" =
+                (Get-Content -Raw "$templates/AfterPrimaryImport.cs").Replace("`r`n", "`n")
+            "    public class PackageImportExtension : ImportExtension`n    {`n" =
+                "    public class PackageImportExtension : ImportExtension`n    {`n        private DeploymentSettings _deploymentSettings;`n`n"
+            "using System;`nusing System.ComponentModel.Composition;`n" =
+                "using System;`nusing System.Collections.Generic;`nusing System.ComponentModel.Composition;`nusing System.IO;`nusing System.Linq;`nusing Microsoft.Xrm.Sdk;`nusing Microsoft.Xrm.Sdk.Query;`n"
         }
-        $methods = (Get-Content -Raw "$PSScriptRoot/../templates/21-deployment-settings/InitializeCustomExtension.cs").Replace("`r`n", "`n")
-        $extension = $extension.Replace($stub, $methods).
-            Replace($class, "$class        private DeploymentSettings _deploymentSettings;`n`n").
-            Replace("using System.ComponentModel.Composition;`n", "using System.ComponentModel.Composition;`nusing System.IO;`n")
+        foreach ($old in $replacements.Keys) {
+            if (-not $extension.Contains($old)) {
+                throw "$extensionPath is not the template's any more - add the code in .lab-scripts/templates/21-deployment-settings by hand."
+            }
+            $extension = $extension.Replace($old, $replacements[$old])
+        }
         Set-Content -LiteralPath $extensionPath -Value $extension -Encoding UTF8 -NoNewline
     }
 

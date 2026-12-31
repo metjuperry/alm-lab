@@ -11,7 +11,7 @@
 
             var assetsFolder = Path.Combine(CurrentPackageLocation, GetImportPackageDataFolderName);
             var settings = DeploymentSettings.Load(assetsFolder, (string)environment);
-            settings.ResolveConnectors(assetsFolder);
+            settings.PrepareFlows(assetsFolder);
             settings.AddTo(RuntimeSettings);
             _deploymentSettings = settings;
             PackageLog.Log($"Using the '{environment}' deployment settings for: {string.Join(", ", settings.Solutions)}");

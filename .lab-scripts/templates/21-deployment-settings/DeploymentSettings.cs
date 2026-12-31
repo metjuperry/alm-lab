@@ -21,8 +21,12 @@ namespace Packages.Main
 
         private readonly Dictionary<string, JObject> _bySolution =
             new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<Guid, string> _activeFlows = new Dictionary<Guid, string>();
 
         public IEnumerable<string> Solutions => _bySolution.Keys;
+
+        /// <summary>Id and name of the flows that these solutions ship turned on.</summary>
+        public IEnumerable<KeyValuePair<Guid, string>> ActiveFlows => _activeFlows;
 
         public bool Covers(string solutionName) => _bySolution.ContainsKey(solutionName);
 
@@ -72,11 +76,12 @@ namespace Packages.Main
         }
 
         /// <summary>
-        /// Points the flows in the package at this environment's connectors. A custom connector has a
-        /// different id in every environment. Dataverse resolves it in the connection reference, but not
-        /// in the flow definition, and a flow that names an unknown connector can't be turned on.
+        /// Points the flows in the package at this environment's connectors and notes which flows should
+        /// be on. A custom connector has a different id in every environment. Dataverse resolves it in the
+        /// connection reference, but not in the flow definition, and a flow that names an unknown
+        /// connector can't be turned on.
         /// </summary>
-        public void ResolveConnectors(string assetsFolder)
+        public void PrepareFlows(string assetsFolder)
         {
             var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in Directory.GetFiles(assetsFolder, "*.zip"))
@@ -94,6 +99,7 @@ namespace Packages.Main
                         var flow = ParseJson(Read(entry));
                         if (ResolveConnectors(flow, connectorIds)) { Replace(zip, entry, flow.ToString()); }
                     }
+                    AddActiveFlows(XDocument.Parse(Read(zip.GetEntry("customizations.xml"))));
                 }
             }
 
@@ -101,6 +107,17 @@ namespace Packages.Main
             if (unknown.Count > 0)
             {
                 throw new InvalidOperationException("Deployment settings name solutions that are not in this package: " + string.Join(", ", unknown));
+            }
+        }
+
+        private void AddActiveFlows(XDocument customizations)
+        {
+            const string cloudFlow = "5";
+            const string activated = "1";
+            foreach (var workflow in customizations.Descendants("Workflow")
+                .Where(w => (string)w.Element("Category") == cloudFlow && (string)w.Element("StateCode") == activated))
+            {
+                _activeFlows[Guid.Parse((string)workflow.Attribute("WorkflowId"))] = (string)workflow.Attribute("Name");
             }
         }
 
