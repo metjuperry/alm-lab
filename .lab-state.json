@@ -52,5 +52,6 @@
   "enrichFlowScaffolded": true,
   "enrichTriggerScaffolded": true,
   "enrichLookupScaffolded": true,
-  "enrichNotifyScaffolded": true
+  "enrichNotifyScaffolded": true,
+  "deploymentSettingsScaffolded": true
 }

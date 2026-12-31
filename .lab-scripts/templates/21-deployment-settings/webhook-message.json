@@ -1,0 +1,58 @@
+{
+  "Teams_webhook_is_set": {
+    "type": "If",
+    "expression": {
+      "startsWith": [
+        "@parameters('__PARAMETER__')",
+        "https://"
+      ]
+    },
+    "actions": {
+      "Post_to_Teams_webhook": {
+        "type": "Http",
+        "inputs": {
+          "method": "POST",
+          "uri": "@parameters('__PARAMETER__')",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "type": "message",
+            "attachments": [
+              {
+                "contentType": "application/vnd.microsoft.card.adaptive",
+                "content": {
+                  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                  "type": "AdaptiveCard",
+                  "version": "1.4",
+                  "body": [
+                    {
+                      "type": "TextBlock",
+                      "wrap": true,
+                      "text": "Product **@{outputs('Get_product_by_barcode')?['body/name']}** (@{outputs('Get_product_by_barcode')?['body/brand']}) was filled in from Open Food Facts for barcode @{triggerOutputs()?['body/__PREFIX___ean']}."
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "runtimeConfiguration": {
+          "secureData": {
+            "properties": [
+              "inputs"
+            ]
+          }
+        }
+      }
+    },
+    "else": {
+      "actions": {}
+    },
+    "runAfter": {
+      "Update_the_product": [
+        "Succeeded"
+      ]
+    }
+  }
+}

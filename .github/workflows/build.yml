@@ -29,7 +29,12 @@ jobs:
           dotnet publish src/Packages.Main/Packages.Main.csproj --configuration Release --no-build -o ./drop
           # The .pdpkg.zip is created alongside the project, not in --output; collect it for deploy
           cp src/Packages.Main/bin/Release/Packages.Main.pdpkg.zip ./drop/
+          # Deployed on its own, before the package that uses it. CP11 adds it.
+          connectors=src/Solutions.Connectors/bin/Release/net472/Solutions.Connectors.zip
+          if [ -d src/Solutions.Connectors ]; then cp "$connectors" ./drop/; fi
       - uses: actions/upload-artifact@v4
         with:
           name: drop
-          path: ./drop/Packages.Main.pdpkg.zip
+          path: |
+            ./drop/Packages.Main.pdpkg.zip
+            ./drop/Solutions.Connectors.zip

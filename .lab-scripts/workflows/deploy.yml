@@ -12,6 +12,10 @@ jobs:
   deploy:
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
+    env:
+      AZURE_CLIENT_ID: __AZURE_CLIENT_ID__
+      AZURE_TENANT_ID: __AZURE_TENANT_ID__
+      DATAVERSE_TEST_URL: __DATAVERSE_TEST_URL__
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -24,10 +28,6 @@ jobs:
         run: dotnet tool install --global TALXIS.CLI
 
       - name: Configure txc WIF auth
-        env:
-          AZURE_CLIENT_ID: __AZURE_CLIENT_ID__
-          AZURE_TENANT_ID: __AZURE_TENANT_ID__
-          DATAVERSE_TEST_URL: __DATAVERSE_TEST_URL__
         run: |
           txc config auth add-federated --alias ci --tenant $AZURE_TENANT_ID --application-id $AZURE_CLIENT_ID
           txc config connection create test --provider Dataverse --url $DATAVERSE_TEST_URL
@@ -36,5 +36,27 @@ jobs:
       - name: Import TALXIS Grid control package
         run: txc env pkg import TALXIS.Controls.Grid.Package --profile ci
 
+      # The flows in the package use the connector, so it has to be there first.
+      - name: Import custom connectors
+        if: ${{ hashFiles('drop/Solutions.Connectors.zip') != '' }}
+        run: txc env sln import ./drop/Solutions.Connectors.zip --wait --profile ci
+
+      # DeploymentSettings picks the folder in src/Packages.Main/PkgAssets/DeploymentSettings with
+      # this environment's connections and environment variable values. The package creates the
+      # connections that are missing, so the deployment app owns them and nobody has to share them.
       - name: Deploy package to Test environment
-        run: txc env pkg import ./drop/Packages.Main.pdpkg.zip --profile ci
+        env:
+          DATAVERSE_CLIENT_SECRET: ${{ secrets.DATAVERSE_CLIENT_SECRET }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+        run: >-
+          txc env pkg import ./drop/Packages.Main.pdpkg.zip --profile ci
+          --settings "DeploymentSettings=test" --log-file ./deploy.log
+
+      - name: Keep the Package Deployer log of a failed deployment
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-log
+          path: ./deploy.log
+          if-no-files-found: ignore
+          retention-days: 7

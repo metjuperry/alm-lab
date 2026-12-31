@@ -1,0 +1,14 @@
+<environmentvariabledefinition schemaname="lab_teamswebhookurl">
+  <defaultvalue>none</defaultvalue>
+  <description default="Teams webhook that gets a message about each product filled in from Open Food Facts. No message is sent while it is 'none'.">
+    <label description="Teams webhook that gets a message about each product filled in from Open Food Facts. No message is sent while it is 'none'." languagecode="1033" />
+  </description>
+  <displayname default="Teams Webhook URL">
+    <label description="Teams Webhook URL" languagecode="1033" />
+  </displayname>
+  <introducedversion>1.0.0.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>0</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>

@@ -15,7 +15,7 @@ The system runs on Microsoft Power Platform, with Dataverse as its data store. I
 2. **One owner per concern.** The data model, business logic, security and user interface each live in their own solution. Schema changes never hide inside a UI change.
 3. **Everything is source.** Tables, roles, forms, apps, connectors, flows and reference data are files under version control, reviewed in pull requests.
 4. **Least privilege.** Each role gets only what its users need, at the narrowest depth that works.
-5. **Credentials never ship.** Solutions carry connection references; each environment supplies its own connections.
+5. **Credentials never ship.** Solutions carry connection references; each environment supplies its own connections. The package names them by id, never with a credential.
 
 ## Specifications
 
@@ -157,7 +157,7 @@ flowchart LR
 | `Scripts.UI` | Script library → web resource `lab_main.js` | 4 | Referenced by `Solutions.UI` |
 | `Apps.WarehousePicking` | Power Apps code app | 4 | Referenced by `Solutions.UI` |
 | `Connectors.OpenFoodFacts` | Custom connector | 5 | Referenced by `Solutions.Connectors` |
-| `Solutions.Connectors` | Solution | 5 | Deployed separately, before the code app uses it |
+| `Solutions.Connectors` | Solution | 5 | Deployed separately, before the package and the code app that use it |
 
 `Packages.Main` references `Solutions.DataModel`, `Solutions.Security`, `Solutions.Logic` and `Solutions.UI`, and bundles them into one deployment artifact.
 
@@ -173,18 +173,45 @@ Deployment order for an environment:
 | Step | Command | Why this order |
 |---|---|---|
 | 1 | `txc env pkg import TALXIS.Controls.Grid.Package` | The Location form uses the Grid control |
-| 2 | `dotnet publish src/Packages.Main/Packages.Main.csproj -c Release`, then `txc env pkg import <the .pdpkg.zip under src/Packages.Main/bin/Release>` | One artifact: data model, logic, security, UI |
-| 3 | `txc data pkg import src/Packages.Main/Data --allow-production` | Reference data. Plugins are disabled during import |
-| 4 | Build `src/Solutions.Connectors` (Release), then `txc env pkg import Solutions.Connectors.zip` | Must exist before the code app binds to it |
+| 2 | Build `src/Solutions.Connectors` (Release), then `txc env sln import <Solutions.Connectors.zip> --wait` | The flows in the package and the code app use the connector |
+| 3 | `dotnet publish src/Packages.Main/Packages.Main.csproj -c Release`, then `txc env pkg import <the .pdpkg.zip under src/Packages.Main/bin/Release> --settings "DeploymentSettings=<environment>"` | One artifact: data model, logic, security, UI, and the environment's connections and variables |
+| 4 | `txc data pkg import src/Packages.Main/Data --allow-production` | Reference data. Plugins are disabled during import |
 
 Add `--profile <environment profile>` to each `txc` command when more than one environment is configured.
+
+### Connections and environment variables
+
+`Packages.Main` carries the values of each environment and assigns them while it deploys. They live in `src/Packages.Main/PkgAssets/DeploymentSettings/<environment>/<solution unique name>.json`, in the format `pac solution create-settings` writes, and the `DeploymentSettings` runtime setting picks the folder.
+
+| Rule | Why |
+|---|---|
+| Without the setting, nothing is assigned | A plain package import leaves existing bindings alone |
+| An unknown environment or an empty value stops the deployment before the first import | Half-configured flows fail much later, and quietly |
+| Each connection has a fixed id in the file, and the package creates the missing ones under it before it imports anything | A second deployment finds the same connections, and a new environment gets them without anyone opening it |
+| Only connectors that need no person to sign in | The deployment creates the connections, so it can't use one that takes a personal sign-in. Teams is one: the flow posts to a Teams webhook instead |
+| A solution with settings is imported even when its version is unchanged | Package Deployer would skip it, and the new values with it |
+| `ConnectorId` of a custom connector is its name | Its id (`shared_lab-5f...`) differs per environment, so the package looks it up while deploying. It writes the id into the flows too, where Dataverse doesn't resolve it |
+| Flows that ship turned on are turned on after the import, or the deployment fails | An import leaves an existing flow as it is, so one first deployed without connections would stay off |
+| The deployment app creates and owns the connections in Test | It turns the flows on, so it must be allowed to use their connections. Nobody has to share them |
+| No secrets in these files. A value like `${TEAMS_WEBHOOK_URL}` comes from an environment variable of the deploying process, and one that isn't set leaves the environment's value alone | Connection ids grant nothing by themselves; a webhook URL does |
+
+The pipeline takes two GitHub secrets:
+
+| Secret | What it is for | Without it |
+|---|---|---|
+| `DATAVERSE_CLIENT_SECRET` | A client secret of the deployment app, for the Dataverse connection. CP18 creates it, valid for a year. To renew it, save a new one: the next deployment updates the connection | The first deployment stops. Later ones use the connection as it is |
+| `TEAMS_WEBHOOK_URL` | The Teams webhook for the messages of `enrichproducts`. A person creates it once, by hand, in the Workflows app in Teams, and it serves every environment | The flow sends no message |
+
+Anyone who can read environment variables in an environment can read the webhook URL there.
+
+The package gets its access to Power Apps from the sign-in that `txc` deploys with (`Connections.cs`). A deployment tool that doesn't offer that can still use the package, but the connections have to be there already.
 
 ## Quality gates
 
 | Gate | What it checks | Where |
 |---|---|---|
 | Build | `dotnet build WarehouseManagement.slnx` | `build.yml` on pull requests and pushes to `main` (also publishes the `.pdpkg.zip`) |
-| Deploy to Test | Grid package, then the main package | `deploy.yml`, after a green build on `main` |
+| Deploy to Test | Grid package, the custom connector, then the main package with its connections | `deploy.yml`, after a green build on `main` |
 
 ## Responsibilities by area
 

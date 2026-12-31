@@ -1,0 +1,41 @@
+<Project>
+  <!-- Solution.xml lists environment variables as root components, the way Dataverse exports them.
+       The packer only warns that it can't match those rows to customizations.xml (their definitions
+       have files of their own), but TALXIS.DevKit.Build 1.11 fails the build on that warning. So keep
+       the rows out while it packs and put them back into the packed solution.
+       Delete this file once the DevKit accepts environment variables. -->
+  <PropertyGroup>
+    <_EnvironmentVariableRow>\s*&lt;RootComponent type="380"[^&gt;]*/&gt;</_EnvironmentVariableRow>
+  </PropertyGroup>
+
+  <Target Name="HoldBackEnvironmentVariableRows" BeforeTargets="PowerAppsPackage">
+    <PropertyGroup>
+      <_PackerManifest>$(SolutionPackagerMetadataWorkingDirectory)/Other/Solution.xml</_PackerManifest>
+      <_ManifestText>$([System.IO.File]::ReadAllText('$(_PackerManifest)'))</_ManifestText>
+      <_ManifestWithoutRows>$([System.Text.RegularExpressions.Regex]::Replace($(_ManifestText), $(_EnvironmentVariableRow), ''))</_ManifestWithoutRows>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_PackerManifest)" Lines="$([MSBuild]::Escape($(_ManifestWithoutRows)))" Encoding="UTF-8" Overwrite="true" />
+  </Target>
+
+  <Target Name="RestoreEnvironmentVariableRows" AfterTargets="PowerAppsPackage">
+    <PropertyGroup>
+      <_PackedFolder>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)Packed</_PackedFolder>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_PackedFolder)" />
+    <Unzip SourceFiles="$(SolutionPackageZipFilePath)" DestinationFolder="$(_PackedFolder)" />
+    <ReadLinesFromFile File="$(MSBuildProjectDirectory)/Other/Solution.xml">
+      <Output TaskParameter="Lines" ItemName="_SourceRow" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_HeldBackRow Include="@(_SourceRow)" Condition="$([System.String]::Copy('%(Identity)').Contains('type=&quot;380&quot;'))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_HeldBackRows>@(_HeldBackRow, '')</_HeldBackRows>
+      <_PackedManifest>$([System.IO.File]::ReadAllText('$(_PackedFolder)/solution.xml'))</_PackedManifest>
+      <_PackedManifest>$(_PackedManifest.Replace('&lt;/RootComponents&gt;', '$(_HeldBackRows)&lt;/RootComponents&gt;'))</_PackedManifest>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_PackedFolder)/solution.xml" Lines="$([MSBuild]::Escape($(_PackedManifest)))" Encoding="UTF-8" Overwrite="true" />
+    <ZipDirectory SourceDirectory="$(_PackedFolder)" DestinationFile="$(SolutionPackageZipFilePath)" Overwrite="true" />
+  </Target>
+</Project>
+

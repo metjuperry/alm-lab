@@ -56,6 +56,7 @@ $Global:LabCheckpoints = @(
     @{ Id = "cp15"; Keys = @("pluginsTestsScaffolded", "scriptsTestsScaffolded") }
     @{ Id = "cp16"; Keys = @("needsRestockColumnScaffolded", "backgroundFlowScaffolded") }
     @{ Id = "cp17"; Keys = @($cp17Steps | ForEach-Object { $_ }); Steps = $cp17Steps }
+    @{ Id = "cp18"; Keys = @("deploymentSettingsScaffolded") }
 )
 
 # Codespaces injects a GITHUB_TOKEN into every terminal, and gh prefers it over your own login.

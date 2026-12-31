@@ -1,5 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel.Composition;
+using System.IO;
+using System.Linq;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
 using Microsoft.Xrm.Tooling.PackageDeployment.CrmPackageExtentionBase;
 
 namespace Packages.Main
@@ -10,6 +15,8 @@ namespace Packages.Main
     [Export(typeof(IImportExtensions))]
     public class PackageImportExtension : ImportExtension
     {
+        private DeploymentSettings _deploymentSettings;
+
         #region Metadata
 
         /// <summary>
@@ -41,6 +48,43 @@ namespace Packages.Main
         /// <see cref="ImportExtension.InitializeCustomExtension"/>
         public override void InitializeCustomExtension()
         {
+            // txc env pkg import ... --settings "DeploymentSettings=<environment>"
+            object environment = null;
+            RuntimeSettings?.TryGetValue("DeploymentSettings", out environment);
+            if (string.IsNullOrWhiteSpace(environment as string))
+            {
+                PackageLog.Log("No DeploymentSettings runtime setting: connections and environment variables are left as they are.");
+                return;
+            }
+
+            var assetsFolder = Path.Combine(CurrentPackageLocation, GetImportPackageDataFolderName);
+            var settings = DeploymentSettings.Load(assetsFolder, (string)environment);
+            settings.FillInPassedValues(message => PackageLog.Log(message));
+            settings.ResolveConnectorIds(FindConnectorId);
+            settings.PrepareFlows(assetsFolder);
+            Connections.CreateMissing(CrmSvc, settings.ConnectionReferences, message => PackageLog.Log(message));
+            settings.AddTo(RuntimeSettings);
+            _deploymentSettings = settings;
+            PackageLog.Log($"Using the '{environment}' deployment settings for: {string.Join(", ", settings.Solutions)}");
+        }
+
+        /// <summary>
+        /// Package Deployer skips a solution whose version is already installed, and its deployment
+        /// settings with it. Import it anyway when it has settings, so changed values always land.
+        /// </summary>
+        /// <see cref="ImportExtension.OverrideSolutionImportDecision"/>
+        public override UserRequestedImportAction OverrideSolutionImportDecision(string solutionUniqueName, Version organizationVersion, Version packageSolutionVersion, Version inboundSolutionVersion, Version deployedSolutionVersion, ImportAction systemSelectedImportAction)
+        {
+            return systemSelectedImportAction == ImportAction.SkipSameVersion && _deploymentSettings?.Covers(solutionUniqueName) == true
+                ? UserRequestedImportAction.ForceUpdate
+                : base.OverrideSolutionImportDecision(solutionUniqueName, organizationVersion, packageSolutionVersion, inboundSolutionVersion, deployedSolutionVersion, systemSelectedImportAction);
+        }
+
+        private string FindConnectorId(string name)
+        {
+            var query = new QueryExpression("connector") { ColumnSet = new ColumnSet("connectorinternalid") };
+            query.Criteria.AddCondition("name", ConditionOperator.Equal, name);
+            return CrmSvc.RetrieveMultiple(query).Entities.FirstOrDefault()?.GetAttributeValue<string>("connectorinternalid");
         }
 
         /// <summary>
@@ -89,6 +133,33 @@ namespace Packages.Main
         /// <returns></returns>
         public override bool AfterPrimaryImport()
         {
+            // An import leaves a flow that is already there in the state it finds it. One that was first
+            // deployed without connections is off, and would stay off now that it has them.
+            var failures = new List<string>();
+            foreach (var flow in _deploymentSettings?.ActiveFlows ?? Enumerable.Empty<KeyValuePair<Guid, string>>())
+            {
+                try
+                {
+                    var state = CrmSvc.Retrieve("workflow", flow.Key, new ColumnSet("statecode")).GetAttributeValue<OptionSetValue>("statecode");
+                    if (state.Value == 1) { continue; }
+
+                    CrmSvc.Update(new Entity("workflow", flow.Key)
+                    {
+                        ["statecode"] = new OptionSetValue(1),
+                        ["statuscode"] = new OptionSetValue(2)
+                    });
+                    PackageLog.Log($"Turned on the flow {flow.Value}.");
+                }
+                catch (Exception e)
+                {
+                    failures.Add($"{flow.Value}: {e.Message}");
+                }
+            }
+
+            if (failures.Count > 0)
+            {
+                throw new InvalidOperationException("Could not turn on every flow. " + string.Join("; ", failures));
+            }
             return true;
         }
     }

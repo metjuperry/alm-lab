@@ -11,6 +11,14 @@
         "$authentication": {
           "defaultValue": {},
           "type": "SecureObject"
+        },
+        "Teams Webhook URL (lab_teamswebhookurl)": {
+          "defaultValue": "none",
+          "type": "String",
+          "metadata": {
+            "schemaName": "lab_teamswebhookurl",
+            "description": "Teams webhook that gets a message about each product filled in from Open Food Facts. No message is sent while it is 'none'."
+          }
         }
       },
       "triggers": {
@@ -83,21 +91,55 @@
                 ]
               }
             },
-            "Post_in_Teams": {
-              "type": "OpenApiConnection",
-              "inputs": {
-                "host": {
-                  "connectionName": "shared_teams",
-                  "operationId": "PostMessageToConversation",
-                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
-                },
-                "parameters": {
-                  "poster": "Flow bot",
-                  "location": "Chat with Flow bot",
-                  "body/recipient": "admin@ngtraining1.onmicrosoft.com",
-                  "body/messageBody": "<p>Product <b>@{outputs('Get_product_by_barcode')?['body/name']}</b> (@{outputs('Get_product_by_barcode')?['body/brand']}) was filled in from Open Food Facts for barcode @{triggerOutputs()?['body/lab_ean']}.</p>"
-                },
-                "authentication": "@parameters('$authentication')"
+            "Teams_webhook_is_set": {
+              "type": "If",
+              "expression": {
+                "startsWith": [
+                  "@parameters('Teams Webhook URL (lab_teamswebhookurl)')",
+                  "https://"
+                ]
+              },
+              "actions": {
+                "Post_to_Teams_webhook": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "POST",
+                    "uri": "@parameters('Teams Webhook URL (lab_teamswebhookurl)')",
+                    "headers": {
+                      "Content-Type": "application/json"
+                    },
+                    "body": {
+                      "type": "message",
+                      "attachments": [
+                        {
+                          "contentType": "application/vnd.microsoft.card.adaptive",
+                          "content": {
+                            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                            "type": "AdaptiveCard",
+                            "version": "1.4",
+                            "body": [
+                              {
+                                "type": "TextBlock",
+                                "wrap": true,
+                                "text": "Product **@{outputs('Get_product_by_barcode')?['body/name']}** (@{outputs('Get_product_by_barcode')?['body/brand']}) was filled in from Open Food Facts for barcode @{triggerOutputs()?['body/lab_ean']}."
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs"
+                      ]
+                    }
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
               },
               "runAfter": {
                 "Update_the_product": [
@@ -131,15 +173,6 @@
         },
         "api": {
           "name": "lab_connectorsopenfoodfacts"
-        }
-      },
-      "shared_teams": {
-        "runtimeSource": "embedded",
-        "connection": {
-          "connectionReferenceLogicalName": "lab_sharedteams"
-        },
-        "api": {
-          "name": "shared_teams"
         }
       }
     }

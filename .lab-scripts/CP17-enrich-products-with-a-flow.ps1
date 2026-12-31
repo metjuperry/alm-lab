@@ -349,3 +349,4 @@ The custom connector's id in Dev carries a hash, so the source names it by its l
 '@
 
 } finally { Pop-Location }
+Write-Host "`nNext: .lab-scripts/CP18-assign-deployment-settings.ps1" -ForegroundColor Cyan
