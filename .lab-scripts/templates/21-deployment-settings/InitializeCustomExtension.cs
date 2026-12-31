@@ -11,6 +11,8 @@
 
             var assetsFolder = Path.Combine(CurrentPackageLocation, GetImportPackageDataFolderName);
             var settings = DeploymentSettings.Load(assetsFolder, (string)environment);
+            settings.FillInPassedValues(message => PackageLog.Log(message));
+            settings.ResolveConnectorIds(FindConnectorId);
             settings.PrepareFlows(assetsFolder);
             settings.AddTo(RuntimeSettings);
             _deploymentSettings = settings;
@@ -27,4 +29,11 @@
             return systemSelectedImportAction == ImportAction.SkipSameVersion && _deploymentSettings?.Covers(solutionUniqueName) == true
                 ? UserRequestedImportAction.ForceUpdate
                 : base.OverrideSolutionImportDecision(solutionUniqueName, organizationVersion, packageSolutionVersion, inboundSolutionVersion, deployedSolutionVersion, systemSelectedImportAction);
+        }
+
+        private string FindConnectorId(string name)
+        {
+            var query = new QueryExpression("connector") { ColumnSet = new ColumnSet("connectorinternalid") };
+            query.Criteria.AddCondition("name", ConditionOperator.Equal, name);
+            return CrmSvc.RetrieveMultiple(query).Entities.FirstOrDefault()?.GetAttributeValue<string>("connectorinternalid");
         }

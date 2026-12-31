@@ -13,18 +13,24 @@
 # files are the standard format 'pac solution create-settings' writes. Package Deployer assigns
 # the values natively; the code in Packages.Main only hands it the right file.
 #
-#   1. The pipeline     - deploys the custom connector to Test before the package, because you
-#                         can only create a connection to a connector that is there.
-#   2. The settings     - an environment variable for the Teams recipient, the package code, and
-#                         the files for Dev and Test. Then deploy to Dev and check the result.
+# Nobody has to open Test for it. The files fix the id of every connection, and
+# ensure-connections.ps1 creates the missing ones under those ids before each deployment, so a
+# second deployment finds them again. That works for connections that need no person to sign in:
+#
+#   Open Food Facts   has no sign-in.
+#   Dataverse         signs in as the deployment app, with a client secret. CP05 avoided secrets,
+#                     but this connection has no other unattended way in. It is kept as the GitHub
+#                     secret DATAVERSE_CLIENT_SECRET.
+#   Teams             only takes a person's sign-in, so the Teams connection goes. The flow posts
+#                     to a Teams webhook instead: you create that once, by hand, and every
+#                     environment can use it. Its URL is the GitHub secret TEAMS_WEBHOOK_URL.
+#                     Without it everything works, except that there is no message.
 #
 # Connection ids are not secrets: using a connection takes permission on it. Never put a secret
-# in these files. An environment variable can point to Azure Key Vault instead.
-#
-# Step 2 waits for a key press while you share the Test connections, so run this in your own
-# terminal.
+# in the settings files. A value like ${TEAMS_WEBHOOK_URL} is filled in while deploying.
 #
 # Run:  .lab-scripts/CP18-assign-deployment-settings.ps1
+#       With a webhook, also in Dev:  $env:TEAMS_WEBHOOK_URL = "https://..." first
 # ──────────────────────────────────────────────────────────────────────────────────────────
 
 $ErrorActionPreference = "Stop"
@@ -34,53 +40,17 @@ $PublisherPrefix = Get-LabValue 'publisherPrefix' $LabDefaultPublisherPrefix
 $devUrl = Get-LabValue 'devEnvUrl'
 $devProfile = Get-LabValue 'devProfile'
 $testUrl = Get-LabValue 'testEnvUrl'
-$testProfile = Get-LabValue 'testProfile'
-if (-not $devUrl -or -not $devProfile -or -not $testUrl -or -not $testProfile) { Write-Err "Dev/Test environments not found in lab state. Run CP04 first."; exit 1 }
+if (-not $devUrl -or -not $devProfile -or -not $testUrl) { Write-Err "Dev/Test environments not found in lab state. Run CP04 first."; exit 1 }
 
-$EnrichFlowName     = "enrichproducts"
-$ConnectorDisplay   = "Open Food Facts"
-$DataverseReference = "${PublisherPrefix}_sharedcommondataserviceforapps"
-$ConnectorReference = "${PublisherPrefix}_openfoodfacts"
-$TeamsReference     = "${PublisherPrefix}_sharedteams"
-
-# Runs a pa command and returns its JSON answer. pa prints status lines around the JSON even with
-# --json: keep what sits between the first bracket and the last.
-function Invoke-PaJson {
-    $raw = pa @args --json | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "pa $($args[0..1] -join ' ') failed: $raw" }
-    $start = $raw.IndexOfAny([char[]]'{['); $end = $raw.LastIndexOfAny([char[]]'}]')
-    if ($start -lt 0 -or $end -lt $start) { throw "pa $($args[0..1] -join ' ') returned no JSON: $raw" }
-    return $raw.Substring($start, $end - $start + 1) | ConvertFrom-Json
-}
-
-# The Power Platform environment id, stored by CP04 or looked up by the environment's URL.
-function Get-EnvironmentId {
-    param([string]$StateKey, [string]$Url, [string]$ProfileName)
-    $id = Get-LabValue $StateKey
-    if (-not $id) {
-        $id = @(txc env list --profile $ProfileName --format json | ConvertFrom-Json |
-            Where-Object { "$($_.environmentUrl)".TrimEnd('/') -eq $Url.TrimEnd('/') })[0].environmentId
-        if (-not $id) { throw "Could not find the environment id of $Url - run CP04 again." }
-        Set-LabValue $StateKey $id
-    }
-    return $id
-}
-
-# The connector's id in an environment, like shared_lab-5fopen-20food-20facts-5f7e99... The end of it
-# differs per environment. Nothing when the connector isn't there.
-function Find-ConnectorName {
-    param([string]$EnvironmentId)
-    $prefix = "shared_${PublisherPrefix}-5f"
-    @(Invoke-PaJson connector list --search $ConnectorDisplay --environment-id $EnvironmentId) |
-        ForEach-Object { $_.name } | Where-Object { "$_".StartsWith($prefix) } | Select-Object -First 1
-}
+$EnrichFlowName = "enrichproducts"
+$TeamsReference = "${PublisherPrefix}_sharedteams"
 
 Push-Location $LabRoot
 try {
 
-# ── Step 1: the connector reaches Test through the pipeline ───────────────────────────────
-Write-Step "CP18: Deployment settings (step 1: the pipeline)"
+Write-Step "CP18: Deployment settings"
 
+# ── The pipeline ──────────────────────────────────────────────────────────────────────────
 $wf = Join-Path $LabRoot ".github/workflows"
 Copy-Item "$PSScriptRoot/workflows/build.yml" $wf -Force
 Expand-LabTemplate -Path "../workflows/deploy.yml" -Destination "$wf/deploy.yml" -Tokens @{
@@ -88,96 +58,78 @@ Expand-LabTemplate -Path "../workflows/deploy.yml" -Destination "$wf/deploy.yml"
     AZURE_TENANT_ID    = Get-LabValue 'tenantId'
     DATAVERSE_TEST_URL = $testUrl
 }
-Set-LabValue 'connectorPipelineScaffolded' $true
-Write-Ok "build.yml + deploy.yml deploy the custom connector, then the package with its settings"
+Write-Ok "build.yml + deploy.yml: the custom connector, the connections, then the package with its settings"
 
-# Already on main? Then don't save again: a re-run would put a half-finished step 2 in this PR.
-$base = "main"
-if (-not $env:LAB_LOCAL_MODE) { git fetch origin main --quiet 2>&1 | Out-Null; $base = "origin/main" }
-git diff --quiet $base -- .github/workflows/build.yml .github/workflows/deploy.yml
-if ($LASTEXITCODE -eq 0) {
-    Write-Ok "The pipeline is already on main"
-} else {
-    Save-Checkpoint -Id "cp18" -Message "Deploy the custom connector to Test before the package" -Body @'
-The Open Food Facts connector was only ever deployed to Dev, but the enrichproducts flow in the package needs it. The pipeline now builds Solutions.Connectors along with the package and imports it into Test first. It also passes the DeploymentSettings setting, which the package starts to use in the next update of this checkpoint, and keeps the Package Deployer log when a deployment fails.
-
-## Changes
-- build.yml: add Solutions.Connectors.zip to the build artifact
-- deploy.yml: import the connector before the package, pass --settings "DeploymentSettings=test", keep the log of a failed deployment
-## Testing
-- the deploy workflow's "Import custom connectors" step passes and the connector shows up in Test
-'@
-}
-
-# ── Step 2: the settings travel in the package ────────────────────────────────────────────
-Write-Step "CP18: Deployment settings (step 2: settings in the package)"
-
+# ── The package and its settings ──────────────────────────────────────────────────────────
 . "$PSScriptRoot/scaffold/21-deployment-settings.ps1"
 dotnet build --nologo --verbosity quiet
 if ($LASTEXITCODE -ne 0) { Write-Err "dotnet build failed"; exit 1 }
 
-$variables = @{}
-if (Get-LabValue 'teamsRecipient') { $variables[$RecipientVariable] = Get-LabValue 'teamsRecipient' }
+foreach ($name in "dev", "test") {
+    Update-DeploymentSettings -Environment $name -Variables @{ $WebhookVariable = '${TEAMS_WEBHOOK_URL}' }
+}
 
 if ($env:LAB_LOCAL_MODE) {
-    Write-Info "LAB_LOCAL_MODE: skipped, would create Dataverse, Open Food Facts and Teams connections in"
-    Write-Info "  Dev and Test with 'pa connection create', wait for you to share the Test ones with the"
-    Write-Info "  deployment app, and deploy the package to Dev with --settings `"DeploymentSettings=dev`"."
-    foreach ($name in "dev", "test") { Update-DeploymentSettings -Environment $name -Variables $variables }
+    Write-Info "LAB_LOCAL_MODE: skipped, would give the deployment app a client secret and save it on GitHub,"
+    Write-Info "  add the app to Dev, create the connections there with ensure-connections.ps1 and deploy the"
+    Write-Info "  package to Dev with --settings `"DeploymentSettings=dev`"."
 } else {
-    $environments = @(
-        @{ Name = "dev";  Id = Get-EnvironmentId 'devEnvId' $devUrl $devProfile }
-        @{ Name = "test"; Id = Get-EnvironmentId 'testEnvId' $testUrl $testProfile }
-    )
-    foreach ($environment in $environments) {
-        Write-Info "Connections in $($environment.Name):"
-        # Test gets the connector from the pipeline run that step 1's merge started.
-        $deadline = (Get-Date).AddMinutes(20)
-        while (-not ($connectorName = Find-ConnectorName $environment.Id)) {
-            if ($environment.Name -eq "dev") { Write-Err "The $ConnectorDisplay connector is not in Dev. Run CP11 first."; exit 1 }
-            if ((Get-Date) -gt $deadline) {
-                Write-Err "The $ConnectorDisplay connector has not reached Test. Check the deploy workflow: https://github.com/$(Get-LabValue 'repo')/actions/workflows/deploy.yml"
-                exit 1
-            }
-            Write-Info "  Waiting for the pipeline to deploy the $ConnectorDisplay connector (up to 20 minutes)..."
-            Start-Sleep 30
-        }
+    $repo = Get-LabValue 'repo'
+    $appId = Get-LabValue 'appId'
 
-        $connections = @{}
-        foreach ($c in @(
-            @{ Reference = $DataverseReference; Connector = "shared_commondataserviceforapps"; Name = "Microsoft Dataverse" }
-            @{ Reference = $ConnectorReference; Connector = $connectorName;                    Name = $ConnectorDisplay }
-            @{ Reference = $TeamsReference;     Connector = "shared_teams";                    Name = "Microsoft Teams" })) {
-            # Your settings file already names one on a re-run: keep it.
-            $file = Get-ChildItem "$settingsRoot/$($environment.Name)" -Filter *.json -ErrorAction SilentlyContinue | Select-Object -First 1
-            $connectionId = if ($file) {
-                ((Get-Content -Raw $file.FullName | ConvertFrom-Json).ConnectionReferences | Where-Object LogicalName -eq $c.Reference).ConnectionId
-            }
-            if (-not $connectionId) {
-                # A connector that needs a sign-in opens it in your browser.
-                $connectionId = (Invoke-PaJson connection create --connector $c.Connector `
-                    --display-name "$($c.Name) (package)" --environment-id $environment.Id).connectionId
-                if (-not $connectionId) { Write-Err "pa gave no id for the $($c.Name) connection in $($environment.Name)"; exit 1 }
-            }
-            $connections[$c.Reference] = @{ ConnectionId = $connectionId; ConnectorId = "/providers/Microsoft.PowerApps/apis/$($c.Connector)" }
-            # Written after each one, so an interrupted run doesn't create them again.
-            Update-DeploymentSettings -Environment $environment.Name -Connections $connections -Variables $variables
-        }
-    }
-
-    # The pipeline signs in as the deployment app, which may only turn on a flow whose connections
-    # it can use. Dev needs no sharing: you deploy there yourself.
-    if ($env:LAB_AUTO -ne '1') {
-        Write-Info "Share the three Test connections with the app that deploys to Test:"
-        Write-Info "  1. Open https://make.powerapps.com/environments/$($environments[1].Id)/connections"
-        Write-Info "  2. For each connection ending in '(package)': ... > Share, add wm-deploy-$(Get-LabValue 'randomIdentifier'), pick Can use, Save."
-        Read-Host "`n  Share all three, then press Enter"
-    }
-
-    Write-Info "Building the package and deploying it to Dev ($devUrl) with its dev settings..."
+    Write-Info "Building the package..."
     dotnet publish "src/Packages.Main/Packages.Main.csproj" -c Debug --nologo --verbosity quiet
     if ($LASTEXITCODE -ne 0) { Write-Err "dotnet publish failed"; exit 1 }
-    txc env pkg import "src/Packages.Main/bin/Debug/Packages.Main.pdpkg.zip" --settings "DeploymentSettings=dev" --profile $devProfile
+    $dev = @{ Package = "src/Packages.Main/bin/Debug/Packages.Main.pdpkg.zip"; Settings = "dev"; Url = $devUrl }
+
+    # ── The Dataverse connection's sign-in ────────────────────────────────────────────────
+    # GitHub never gives a secret back, so one that Dev still needs has to be a new one.
+    $missing = @(& "src/Packages.Main/ensure-connections.ps1" @dev -CheckOnly)
+    $saved = @(gh secret list -R $repo --json name --jq '.[].name')
+    if ($LASTEXITCODE -ne 0) { Write-Err "Could not list the GitHub secrets of $repo"; exit 1 }
+    $env:AZURE_CLIENT_ID = $appId
+    $env:AZURE_TENANT_ID = Get-LabValue 'tenantId'
+    $env:DATAVERSE_CLIENT_SECRET = $null
+    if ($missing -contains "shared_commondataserviceforapps" -or $saved -notcontains "DATAVERSE_CLIENT_SECRET") {
+        # --append: the app's other secrets keep working.
+        $secret = az ad app credential reset --id $appId --append --display-name "Dataverse connections" --years 1 --query password -o tsv
+        if ($LASTEXITCODE -ne 0 -or -not $secret) { Write-Err "Could not create a client secret for the deployment app"; exit 1 }
+        # Over standard input, so it shows up in no command line.
+        $secret | gh secret set DATAVERSE_CLIENT_SECRET -R $repo
+        if ($LASTEXITCODE -ne 0) { Write-Err "Could not save DATAVERSE_CLIENT_SECRET on GitHub"; exit 1 }
+        $env:DATAVERSE_CLIENT_SECRET = $secret
+        Write-Ok "New client secret for the deployment app, saved on GitHub as DATAVERSE_CLIENT_SECRET (valid for a year)"
+        # Entra takes a moment to accept a new secret everywhere.
+        Start-Sleep 30
+    }
+
+    # The flows' Dataverse steps run as the app, so Dev has to know it. CP05 added it to Test.
+    txc env service-principal get --service-principal $appId --profile $devProfile --format json 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        txc env service-principal create --service-principal $appId --role "System Administrator" --profile $devProfile
+        if ($LASTEXITCODE -ne 0) { Write-Err "Could not add the deployment app to Dev"; exit 1 }
+    }
+    Write-Ok "The deployment app is in Dev"
+
+    # ── The Teams webhook ─────────────────────────────────────────────────────────────────
+    if ($env:TEAMS_WEBHOOK_URL) {
+        $env:TEAMS_WEBHOOK_URL | gh secret set TEAMS_WEBHOOK_URL -R $repo
+        if ($LASTEXITCODE -ne 0) { Write-Err "Could not save TEAMS_WEBHOOK_URL on GitHub"; exit 1 }
+        Write-Ok "Teams webhook saved on GitHub as TEAMS_WEBHOOK_URL"
+    } elseif ($saved -notcontains "TEAMS_WEBHOOK_URL") {
+        Write-Info "No Teams webhook yet, so the flow sends no message. To get messages, once and by hand:"
+        Write-Info "  1. In Teams, open Workflows and create one from 'Send webhook alerts to a channel' (or a chat)."
+        Write-Info "  2. Copy its URL. Treat it like a password: whoever has it can post there."
+        Write-Info "  3. Save it as TEAMS_WEBHOOK_URL at https://github.com/$repo/settings/secrets/actions/new"
+        Write-Info "  Each deployment from then on takes it along."
+    }
+
+    # ── Deploy to Dev and check ───────────────────────────────────────────────────────────
+    Write-Info "Connections in Dev:"
+    & "src/Packages.Main/ensure-connections.ps1" @dev
+
+    Write-Info "Deploying the package to Dev ($devUrl) with its dev settings..."
+    txc env pkg import $dev.Package --settings "DeploymentSettings=dev" --profile $devProfile
     if ($LASTEXITCODE -ne 0) { Write-Err "Package import to Dev failed"; exit 1 }
 
     # Compare what Dev holds now with what the file says.
@@ -188,11 +140,12 @@ if ($env:LAB_LOCAL_MODE) {
         if ($row.connectionid -ne $expected.ConnectionId) { Write-Err "$($expected.LogicalName) is bound to '$($row.connectionid)', not $($expected.ConnectionId)"; exit 1 }
         Write-Ok "$($expected.LogicalName) is bound to $($row.connectionid)"
     }
-    foreach ($expected in $settings.EnvironmentVariables) {
-        $row = @(txc env data query odata environmentvariablevalues --filter "EnvironmentVariableDefinitionId/schemaname eq '$($expected.SchemaName)'" `
+    if ($env:TEAMS_WEBHOOK_URL) {
+        $row = @(txc env data query odata environmentvariablevalues --filter "EnvironmentVariableDefinitionId/schemaname eq '$WebhookVariable'" `
             --select value --profile $devProfile --format json | Out-String | ConvertFrom-Json)[0]
-        if ($row.value -ne $expected.Value) { Write-Err "$($expected.SchemaName) is '$($row.value)', not '$($expected.Value)'"; exit 1 }
-        Write-Ok "$($expected.SchemaName) = $($row.value)"
+        # Compared, never printed.
+        if ($row.value -ne $env:TEAMS_WEBHOOK_URL) { Write-Err "$WebhookVariable does not hold the webhook's URL"; exit 1 }
+        Write-Ok "$WebhookVariable holds the webhook's URL"
     }
     foreach ($flowXml in Get-ChildItem "src/Solutions.Logic/Workflows" -Filter "*.json.data.xml") {
         $workflow = ([xml](Get-Content -Raw $flowXml.FullName)).Workflow
@@ -204,17 +157,20 @@ if ($env:LAB_LOCAL_MODE) {
 }
 
 Save-Checkpoint -Id "cp18" -Message "Assign connections and environment variables from the package" -Body @'
-The package now carries each environment's connections and environment variable values and assigns them while it deploys, so nobody binds connection references by hand. The files are standard deployment settings files; the runtime setting DeploymentSettings picks the environment.
+The package now carries each environment's connections and environment variable values and assigns them while it deploys, and the pipeline creates the connections it needs. Nobody opens Test to bind or share anything. The files are standard deployment settings files; the runtime setting DeploymentSettings picks the environment.
+
+Only connections a pipeline can create stay. The Teams connection needs a person's sign-in, so the enrichproducts flow posts to a Teams webhook instead.
 
 ## Changes
-- add the lab_teamsrecipient environment variable; the enrichproducts flow reads its Teams recipient from it
-- Packages.Main: read PkgAssets/DeploymentSettings/<environment>/<solution>.json, stop before importing anything when a value is missing, and point the flows at the environment's custom connector
-- Packages.Main: import a solution that has settings even when its version is unchanged, so a settings-only change lands
-- Packages.Main: turn on the flows that ship turned on, because an import leaves an existing flow off
-- add the settings files for Dev and Test
+- enrichproducts: post to the webhook in the lab_teamswebhookurl environment variable, or skip the message when it has no value; remove the lab_sharedteams connection reference
+- add the settings files for Dev and Test, with a fixed id for each connection
+- add ensure-connections.ps1: create the missing connections under those ids, Dataverse signed in as the deployment app
+- Packages.Main: read the settings, take ${NAME} values from the deploying process, look up the custom connector's id, and stop before importing anything when a value is missing
+- Packages.Main: import a solution that has settings even when its version is unchanged, and turn on the flows that ship turned on
+- build.yml and deploy.yml: deploy the custom connector, create the connections, then import the package with DeploymentSettings=test; keep the log of a failed deployment
 ## Testing
 - dotnet build --nologo --verbosity quiet passes from the repository root
-- Dev: the package import binds the three connection references, sets the variable, and both flows are on
+- Dev: the package import binds both connection references and both flows are on
 '@
 
 if (-not $env:LAB_LOCAL_MODE) {

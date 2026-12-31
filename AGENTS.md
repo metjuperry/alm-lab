@@ -33,7 +33,7 @@ A hands-on Power Platform ALM lab: attendees run the checkpoint scripts in `.lab
   the person which command to type (`/cp06-data-model`, `/cp07-backend`, `/cp08-security`,
   `/cp09a-model-driven-app` then `/cp09b-code-app`, `/cp11-external-data`, `/cp12-config-data`),
   unless they ask for the script.
-- CP10, CP18, and CP12 when run as a script, wait for a key press, so ask the person to run them in their
+- CP10, and CP12 when run as a script, wait for a key press, so ask the person to run them in their
   own terminal.
 - Scaffolding is slow: a `txc` call takes about 5 seconds, CP09 makes about a hundred of them, and
   `dotnet build` with the code app takes 2 to 3 minutes. A command that prints nothing for a few

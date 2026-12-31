@@ -53,7 +53,5 @@
   "enrichTriggerScaffolded": true,
   "enrichLookupScaffolded": true,
   "enrichNotifyScaffolded": true,
-  "teamsRecipient": "admin@ngtraining1.onmicrosoft.com",
-  "deploymentSettingsScaffolded": true,
-  "connectorPipelineScaffolded": true
+  "deploymentSettingsScaffolded": true
 }

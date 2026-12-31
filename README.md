@@ -78,7 +78,7 @@ PR left open by an interrupted run is picked up again instead of duplicated.
 | 15 | `CP15-implement-unit-tests.ps1` | Plugin (FakeXrmEasy) + script (Jest) unit tests |
 | 16 | `CP16-implement-background-flow.ps1` | Cloud flow on a recurrence trigger, bound to a Dataverse connection reference |
 | 17 | `CP17-enrich-products-with-a-flow.ps1` | Flow on the lab's custom connector, in four steps: clean, trigger from the contract, Open Food Facts from local source, Teams through a connection |
-| 18 | `CP18-assign-deployment-settings.ps1` | Connections and environment variable values per environment, assigned by the package while it deploys |
+| 18 | `CP18-assign-deployment-settings.ps1` | Connections and environment variable values per environment, created by the pipeline and assigned by the package while it deploys |
 
 Run a checkpoint:
 

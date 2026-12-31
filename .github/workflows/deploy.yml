@@ -41,9 +41,30 @@ jobs:
         if: ${{ hashFiles('drop/Solutions.Connectors.zip') != '' }}
         run: txc env sln import ./drop/Solutions.Connectors.zip --wait --profile ci
 
+      # Creates the connections the package's settings name, where Test doesn't have them yet. The
+      # deployment app creates them, so it owns them and nobody has to share them with it.
+      - name: Sign in to Azure
+        if: ${{ hashFiles('drop/ensure-connections.ps1') != '' }}
+        uses: azure/login@v2
+        with:
+          client-id: d3449854-d1ec-4b25-b69b-e8654f9dc106
+          tenant-id: 957a313a-971b-4add-b513-038b581bc3e7
+          allow-no-subscriptions: true
+
+      - name: Create missing connections
+        if: ${{ hashFiles('drop/ensure-connections.ps1') != '' }}
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: d3449854-d1ec-4b25-b69b-e8654f9dc106
+          AZURE_TENANT_ID: 957a313a-971b-4add-b513-038b581bc3e7
+          DATAVERSE_CLIENT_SECRET: ${{ secrets.DATAVERSE_CLIENT_SECRET }}
+        run: ./drop/ensure-connections.ps1 -Package ./drop/Packages.Main.pdpkg.zip -Settings test -Url https://wm-test-2102.crm.dynamics.com
+
       # DeploymentSettings picks the folder in src/Packages.Main/PkgAssets/DeploymentSettings with
       # this environment's connections and environment variable values.
       - name: Deploy package to Test environment
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
         run: >-
           txc env pkg import ./drop/Packages.Main.pdpkg.zip --profile ci
           --settings "DeploymentSettings=test" --log-file ./deploy.log

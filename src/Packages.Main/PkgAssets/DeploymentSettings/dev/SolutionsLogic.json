@@ -1,25 +1,20 @@
 {
   "EnvironmentVariables": [
     {
-      "SchemaName": "lab_teamsrecipient",
-      "Value": "admin@ngtraining1.onmicrosoft.com"
+      "SchemaName": "lab_teamswebhookurl",
+      "Value": "${TEAMS_WEBHOOK_URL}"
     }
   ],
   "ConnectionReferences": [
     {
       "LogicalName": "lab_openfoodfacts",
-      "ConnectionId": "",
-      "ConnectorId": ""
+      "ConnectionId": "01a2cc7e87a97799bf6b1155d927c6fa",
+      "ConnectorId": "/providers/Microsoft.PowerApps/apis/lab_connectorsopenfoodfacts"
     },
     {
       "LogicalName": "lab_sharedcommondataserviceforapps",
-      "ConnectionId": "",
+      "ConnectionId": "01a2cc7e87ac7eb4b65549a016b0471b",
       "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
-    },
-    {
-      "LogicalName": "lab_sharedteams",
-      "ConnectionId": "",
-      "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_teams"
     }
   ]
 }

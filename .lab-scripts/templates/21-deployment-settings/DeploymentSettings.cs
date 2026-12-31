@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -18,6 +19,10 @@ namespace Packages.Main
     internal sealed class DeploymentSettings
     {
         private const string FolderName = "DeploymentSettings";
+
+        // A value like ${TEAMS_WEBHOOK_URL} is not in the package: whoever deploys passes it in an
+        // environment variable of the deploying process, such as a pipeline secret.
+        private static readonly Regex PassedIn = new Regex(@"^\$\{(\w+)\}$");
 
         private readonly Dictionary<string, JObject> _bySolution =
             new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
@@ -60,6 +65,49 @@ namespace Packages.Main
                 throw new InvalidOperationException("Deployment settings are not filled in: " + string.Join("; ", missing));
             }
             return settings;
+        }
+
+        /// <summary>
+        /// Fills in the values that are passed in while deploying. One that isn't passed in is left out,
+        /// so the environment keeps the value it has.
+        /// </summary>
+        public void FillInPassedValues(Action<string> log)
+        {
+            foreach (var variable in _bySolution.Values.SelectMany(s => Items(s, "EnvironmentVariables")).ToList())
+            {
+                var match = PassedIn.Match((string)variable["Value"]);
+                if (!match.Success) { continue; }
+
+                var value = Environment.GetEnvironmentVariable(match.Groups[1].Value);
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    log($"{match.Groups[1].Value} is not set: {variable["SchemaName"]} is left as it is.");
+                    variable.Remove();
+                }
+                else
+                {
+                    variable["Value"] = value;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Replaces the name of a custom connector with the id it has in this environment, like
+        /// shared_lab-5fopen-20food-20facts-5f7e99... Built-in connectors have the same id everywhere.
+        /// </summary>
+        /// <param name="findId">Gives the id of a connector by its name, null when it isn't there.</param>
+        public void ResolveConnectorIds(Func<string, string> findId)
+        {
+            foreach (var reference in _bySolution.Values.SelectMany(s => Items(s, "ConnectionReferences")))
+            {
+                var path = ((string)reference["ConnectorId"]).Split('/');
+                var name = path.Last();
+                if (name.StartsWith("shared_", StringComparison.OrdinalIgnoreCase)) { continue; }
+
+                path[path.Length - 1] = findId(name)
+                    ?? throw new InvalidOperationException($"The custom connector {name} is not in this environment. Import the solution that has it first.");
+                reference["ConnectorId"] = string.Join("/", path);
+            }
         }
 
         /// <summary>

@@ -1,5 +1,5 @@
 {
-  "defaultValue": "",
+  "defaultValue": "none",
   "type": "String",
   "metadata": {
     "schemaName": "__SCHEMA_NAME__",

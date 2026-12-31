@@ -3,64 +3,79 @@
 # ║                 21: Deployment Settings — Connections and Variables                    ║
 # ╚════════════════════════════════════════════════════════════════════════════════════════╝
 #
-# Teaches the package to assign connections and environment variable values while it deploys:
-#   - an environment variable for the one value in a flow that differs per environment, the
-#     person the Teams message goes to;
+# Teaches the package to assign connections and environment variable values while it deploys, and
+# leaves only connections in it that a pipeline can create by itself:
+#   - the Teams message goes through a Teams webhook instead of a Teams connection, which only takes
+#     a person's sign-in. The webhook's URL is an environment variable; without one there is no message;
 #   - code in Packages.Main that reads PkgAssets/DeploymentSettings/<environment>/ and hands the
 #     values to Package Deployer;
-#   - the settings files themselves, one per environment and solution.
+#   - the settings files themselves, one per environment and solution, and ensure-connections.ps1,
+#     which creates the connections they name.
 #
-# Expects: $PublisherPrefix, $EnrichFlowName from parent scope.
+# Expects: $PublisherPrefix, $EnrichFlowName, $TeamsReference from parent scope.
 # Expects: the enrichproducts flow with its Teams message (20d-enrich-notify.ps1, via CP17).
 # Gives:   Update-DeploymentSettings, which writes the settings files.
 # ──────────────────────────────────────────────────────────────────────────────────────────
 
 Write-Host "`n── Deployment settings ──" -ForegroundColor Cyan
 
-$RecipientVariable    = "${PublisherPrefix}_teamsrecipient"
-$settingsRoot         = "src/Packages.Main/PkgAssets/DeploymentSettings"
-$recipientDescription = "Who the Flow bot tells about products filled in from Open Food Facts."
+$WebhookVariable    = "${PublisherPrefix}_teamswebhookurl"
+$settingsRoot       = "src/Packages.Main/PkgAssets/DeploymentSettings"
+$webhookDescription = "Teams webhook that gets a message about each product filled in from Open Food Facts. No message is sent while it is 'none'."
 
 if (-not (Get-LabValue 'deploymentSettingsScaffolded')) {
     # ── The environment variable ──────────────────────────────────────────────────────────
     $flowJson = Get-ChildItem -Path "src/Solutions.Logic/Workflows" -Filter "${PublisherPrefix}_${EnrichFlowName}-*.json" |
                 Select-Object -First 1
     $flow = if ($flowJson) { Get-Content -Raw $flowJson.FullName | ConvertFrom-Json }
-    $message = $flow.properties.definition.actions.Has_barcode.actions.Post_in_Teams
-    if (-not $message) { throw "The ${PublisherPrefix}_$EnrichFlowName flow has no Teams message - run CP17 first." }
+    $actions = $flow.properties.definition.actions.Has_barcode.actions
+    if (-not $actions.Post_in_Teams -and -not $actions.Teams_webhook_is_set) { throw "The ${PublisherPrefix}_$EnrichFlowName flow has no Teams message - run CP17 first." }
 
-    if (-not (Test-Path "src/Solutions.Logic/environmentvariabledefinitions/$RecipientVariable")) {
-        # No default value: an environment without a value of its own should fail, not message the wrong person.
+    if (-not (Test-Path "src/Solutions.Logic/environmentvariabledefinitions/$WebhookVariable")) {
+        # A flow whose environment variable has no value at all can't be turned on, so the default says
+        # there is no webhook.
         txc workspace component create pp-environment-variable-definition `
             --output "src/Solutions.Logic" `
             --param "PublisherPrefix=$PublisherPrefix" `
-            --param "LogicalName=teamsrecipient" `
-            --param "DisplayName=Teams Recipient" `
-            --param "Description=$recipientDescription" `
-            --param "Type=String"
+            --param "LogicalName=teamswebhookurl" `
+            --param "DisplayName=Teams Webhook URL" `
+            --param "Description=$webhookDescription" `
+            --param "Type=String" `
+            --param "DefaultValue=none"
         if ($LASTEXITCODE -ne 0) { throw "Environment variable scaffold failed - re-run this step." }
     }
     # Lets the build accept an environment variable in the solution. The file says why.
     Expand-LabTemplate -Path "21-deployment-settings/Directory.Build.targets" -Destination "src/Solutions.Logic/Directory.Build.targets"
-    Write-Host "  ✓ $RecipientVariable environment variable" -ForegroundColor Green
+    Write-Host "  ✓ $WebhookVariable environment variable" -ForegroundColor Green
 
-    # A flow reads an environment variable through a parameter that names it.
-    $parameterName = "Teams Recipient ($RecipientVariable)"
-    $recipient = $message.inputs.parameters.'body/recipient'
-    if ($recipient -notlike "@parameters(*") {
-        $partPath = Join-Path ([System.IO.Path]::GetTempPath()) "lab-recipient-parameter.json"
-        Expand-LabTemplate -Path "21-deployment-settings/recipient-parameter.json" -Destination $partPath -Tokens @{
-            SCHEMA_NAME = $RecipientVariable
-            DESCRIPTION = $recipientDescription
+    # ── The Teams message ─────────────────────────────────────────────────────────────────
+    if ($actions.Post_in_Teams) {
+        # A flow reads an environment variable through a parameter that names it.
+        $parameterName = "Teams Webhook URL ($WebhookVariable)"
+        $partPath = Join-Path ([System.IO.Path]::GetTempPath()) "lab-webhook.json"
+        Expand-LabTemplate -Path "21-deployment-settings/webhook-parameter.json" -Destination $partPath -Tokens @{
+            SCHEMA_NAME = $WebhookVariable
+            DESCRIPTION = $webhookDescription
         }
         $flow.properties.definition.parameters | Add-Member -NotePropertyName $parameterName `
             -NotePropertyValue (Get-Content -Raw $partPath | ConvertFrom-Json) -Force
+        Expand-LabTemplate -Path "21-deployment-settings/webhook-message.json" -Destination $partPath -Tokens @{
+            PARAMETER = $parameterName
+            PREFIX    = $PublisherPrefix
+        }
+        $actions | Add-Member -NotePropertyName Teams_webhook_is_set `
+            -NotePropertyValue (Get-Content -Raw $partPath | ConvertFrom-Json).Teams_webhook_is_set -Force
         Remove-Item $partPath
-        $message.inputs.parameters.'body/recipient' = "@parameters('$parameterName')"
+        $actions.PSObject.Properties.Remove('Post_in_Teams')
+        $flow.properties.connectionReferences.PSObject.Properties.Remove('shared_teams')
         $flow | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $flowJson.FullName -Encoding UTF8
-        Set-LabValue 'teamsRecipient' $recipient
     }
-    Write-Host "  ✓ Post_in_Teams reads its recipient from $RecipientVariable" -ForegroundColor Green
+    # The connection reference is nobody's any more: take its lines out of the solution.
+    $customizationsPath = "src/Solutions.Logic/Other/Customizations.xml"
+    $customizations = Get-Content -Raw $customizationsPath
+    $pattern = "(?s)\s*<connectionreference connectionreferencelogicalname=`"$TeamsReference`">.*?</connectionreference>"
+    Set-Content -LiteralPath $customizationsPath -Encoding utf8BOM -NoNewline -Value ([regex]::Replace($customizations, $pattern, ''))
+    Write-Host "  ✓ The message goes to the webhook; $TeamsReference is gone" -ForegroundColor Green
 
     # ── The package code ──────────────────────────────────────────────────────────────────
     Expand-LabTemplate -Path "21-deployment-settings/DeploymentSettings.cs" -Destination "src/Packages.Main/DeploymentSettings.cs"
@@ -97,7 +112,8 @@ if (-not (Get-LabValue 'deploymentSettingsScaffolded')) {
         Set-Content -LiteralPath $csprojPath -Encoding UTF8 -NoNewline `
             -Value $csproj.Replace($reference, "$reference`n    <Reference Include=`"System.IO.Compression`" />")
     }
-    Write-Host "  ✓ Packages.Main assigns deployment settings" -ForegroundColor Green
+    Expand-LabTemplate -Path "21-deployment-settings/ensure-connections.ps1" -Destination "src/Packages.Main/ensure-connections.ps1"
+    Write-Host "  ✓ Packages.Main assigns deployment settings, ensure-connections.ps1 creates the connections" -ForegroundColor Green
 
     Set-LabValue 'deploymentSettingsScaffolded' $true
 } else {
@@ -106,13 +122,12 @@ if (-not (Get-LabValue 'deploymentSettingsScaffolded')) {
 
 # Writes DeploymentSettings/<environment>/<solution>.json for Solutions.Logic, the one solution with
 # connection references and environment variables. 'pac solution create-settings' lists what the built
-# solution needs; values come from the parameters, else from the file as it was.
-#   -Connections  connection reference logical name -> @{ ConnectionId; ConnectorId }
-#   -Variables    environment variable schema name  -> value
+# solution needs. Values already in the file stay. A connection without an id gets a new one, which
+# ensure-connections.ps1 then creates the connection with.
+#   -Variables  environment variable schema name -> value
 function Update-DeploymentSettings {
     param(
         [Parameter(Mandatory)][string]$Environment,
-        [hashtable]$Connections = @{},
         [hashtable]$Variables = @{}
     )
     $solutionZip = "src/Solutions.Logic/bin/Debug/net472/Solutions.Logic.zip"
@@ -130,17 +145,16 @@ function Update-DeploymentSettings {
         EnvironmentVariables = @($skeleton.EnvironmentVariables | ForEach-Object {
             $name = $_.SchemaName
             $before = $current.EnvironmentVariables | Where-Object SchemaName -eq $name
-            [ordered]@{ SchemaName = $name; Value = "$($Variables[$name] ?? $before.Value)" }
+            [ordered]@{ SchemaName = $name; Value = "$($before.Value ? $before.Value : $Variables[$name])" }
         })
         ConnectionReferences = @($skeleton.ConnectionReferences | ForEach-Object {
             $name = $_.LogicalName
             $before = $current.ConnectionReferences | Where-Object LogicalName -eq $name
-            # Source names a custom connector by its logical name; its id is only known in the environment.
-            $builtIn = if ($_.ConnectorId -like "*/apis/shared_*") { $_.ConnectorId }
             [ordered]@{
                 LogicalName  = $name
-                ConnectionId = "$($Connections[$name].ConnectionId ?? $before.ConnectionId)"
-                ConnectorId  = "$($Connections[$name].ConnectorId ?? $before.ConnectorId ?? $builtIn)"
+                ConnectionId = "$($before.ConnectionId ? $before.ConnectionId : (New-Guid).ToString('N'))"
+                # A custom connector goes by its name here; its id is looked up while deploying.
+                ConnectorId  = $_.ConnectorId
             }
         })
     }

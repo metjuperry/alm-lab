@@ -31,7 +31,7 @@ $ErrorActionPreference = "Stop"
 
 # The same keys lab-status.ps1 checks, from $LabCheckpoints in lib/Lab.Common.ps1. Only the
 # *Scaffolded flags are true/false; the other keys hold values a script looked up. CP11 and
-# CP17 land in four steps, CP18 in two, each with its own flags.
+# CP17 land in four steps, each with its own flags.
 $checkpoint = $LabCheckpoints | Where-Object { $_.Id -eq $Id }
 if (-not $checkpoint) { Write-Err "Unknown checkpoint '$Id' - use cp06 to cp18."; exit 1 }
 $keys = $checkpoint.Keys
