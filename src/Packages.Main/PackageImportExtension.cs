@@ -62,6 +62,7 @@ namespace Packages.Main
             settings.FillInPassedValues(message => PackageLog.Log(message));
             settings.ResolveConnectorIds(FindConnectorId);
             settings.PrepareFlows(assetsFolder);
+            Connections.CreateMissing(CrmSvc, settings.ConnectionReferences, message => PackageLog.Log(message));
             settings.AddTo(RuntimeSettings);
             _deploymentSettings = settings;
             PackageLog.Log($"Using the '{environment}' deployment settings for: {string.Join(", ", settings.Solutions)}");

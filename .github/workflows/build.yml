@@ -32,13 +32,9 @@ jobs:
           # Deployed on its own, before the package that uses it. CP11 adds it.
           connectors=src/Solutions.Connectors/bin/Release/net472/Solutions.Connectors.zip
           if [ -d src/Solutions.Connectors ]; then cp "$connectors" ./drop/; fi
-          # Creates the connections in the package's settings. CP18 adds it.
-          connections=src/Packages.Main/ensure-connections.ps1
-          if [ -f "$connections" ]; then cp "$connections" ./drop/; fi
       - uses: actions/upload-artifact@v4
         with:
           name: drop
           path: |
             ./drop/Packages.Main.pdpkg.zip
             ./drop/Solutions.Connectors.zip
-            ./drop/ensure-connections.ps1

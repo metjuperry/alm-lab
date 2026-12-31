@@ -7,10 +7,9 @@
 # leaves only connections in it that a pipeline can create by itself:
 #   - the Teams message goes through a Teams webhook instead of a Teams connection, which only takes
 #     a person's sign-in. The webhook's URL is an environment variable; without one there is no message;
-#   - code in Packages.Main that reads PkgAssets/DeploymentSettings/<environment>/ and hands the
-#     values to Package Deployer;
-#   - the settings files themselves, one per environment and solution, and ensure-connections.ps1,
-#     which creates the connections they name.
+#   - code in Packages.Main that reads PkgAssets/DeploymentSettings/<environment>/, creates the
+#     connections that are missing, and hands the values to Package Deployer;
+#   - the settings files themselves, one per environment and solution.
 #
 # Expects: $PublisherPrefix, $EnrichFlowName, $TeamsReference from parent scope.
 # Expects: the enrichproducts flow with its Teams message (20d-enrich-notify.ps1, via CP17).
@@ -79,6 +78,7 @@ if (-not (Get-LabValue 'deploymentSettingsScaffolded')) {
 
     # ── The package code ──────────────────────────────────────────────────────────────────
     Expand-LabTemplate -Path "21-deployment-settings/DeploymentSettings.cs" -Destination "src/Packages.Main/DeploymentSettings.cs"
+    Expand-LabTemplate -Path "21-deployment-settings/Connections.cs" -Destination "src/Packages.Main/Connections.cs"
 
     $extensionPath = "src/Packages.Main/PackageImportExtension.cs"
     $extension = (Get-Content -Raw $extensionPath).Replace("`r`n", "`n")
@@ -108,12 +108,11 @@ if (-not (Get-LabValue 'deploymentSettingsScaffolded')) {
     $csproj = Get-Content -Raw $csprojPath
     if (-not $csproj.Contains('"System.IO.Compression"')) {
         $reference = '<Reference Include="System.ComponentModel.Composition" />'
-        if (-not $csproj.Contains($reference)) { throw "$csprojPath has no reference to System.ComponentModel.Composition to add System.IO.Compression after." }
+        if (-not $csproj.Contains($reference)) { throw "$csprojPath has no reference to System.ComponentModel.Composition to add references after." }
         Set-Content -LiteralPath $csprojPath -Encoding UTF8 -NoNewline `
-            -Value $csproj.Replace($reference, "$reference`n    <Reference Include=`"System.IO.Compression`" />")
+            -Value $csproj.Replace($reference, "$reference`n    <Reference Include=`"System.IO.Compression`" />`n    <Reference Include=`"System.Net.Http`" />")
     }
-    Expand-LabTemplate -Path "21-deployment-settings/ensure-connections.ps1" -Destination "src/Packages.Main/ensure-connections.ps1"
-    Write-Host "  ✓ Packages.Main assigns deployment settings, ensure-connections.ps1 creates the connections" -ForegroundColor Green
+    Write-Host "  ✓ Packages.Main creates connections and assigns deployment settings" -ForegroundColor Green
 
     Set-LabValue 'deploymentSettingsScaffolded' $true
 } else {
@@ -123,7 +122,7 @@ if (-not (Get-LabValue 'deploymentSettingsScaffolded')) {
 # Writes DeploymentSettings/<environment>/<solution>.json for Solutions.Logic, the one solution with
 # connection references and environment variables. 'pac solution create-settings' lists what the built
 # solution needs. Values already in the file stay. A connection without an id gets a new one, which
-# ensure-connections.ps1 then creates the connection with.
+# the package then creates the connection with.
 #   -Variables  environment variable schema name -> value
 function Update-DeploymentSettings {
     param(

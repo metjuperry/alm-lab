@@ -33,6 +33,9 @@ namespace Packages.Main
         /// <summary>Id and name of the flows that these solutions ship turned on.</summary>
         public IEnumerable<KeyValuePair<Guid, string>> ActiveFlows => _activeFlows;
 
+        public IEnumerable<JObject> ConnectionReferences =>
+            _bySolution.Values.SelectMany(s => Items(s, "ConnectionReferences"));
+
         public bool Covers(string solutionName) => _bySolution.ContainsKey(solutionName);
 
         /// <summary>
@@ -98,7 +101,7 @@ namespace Packages.Main
         /// <param name="findId">Gives the id of a connector by its name, null when it isn't there.</param>
         public void ResolveConnectorIds(Func<string, string> findId)
         {
-            foreach (var reference in _bySolution.Values.SelectMany(s => Items(s, "ConnectionReferences")))
+            foreach (var reference in ConnectionReferences)
             {
                 var path = ((string)reference["ConnectorId"]).Split('/');
                 var name = path.Last();

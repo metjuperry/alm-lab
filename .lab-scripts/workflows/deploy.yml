@@ -12,6 +12,10 @@ jobs:
   deploy:
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
+    env:
+      AZURE_CLIENT_ID: __AZURE_CLIENT_ID__
+      AZURE_TENANT_ID: __AZURE_TENANT_ID__
+      DATAVERSE_TEST_URL: __DATAVERSE_TEST_URL__
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -24,10 +28,6 @@ jobs:
         run: dotnet tool install --global TALXIS.CLI
 
       - name: Configure txc WIF auth
-        env:
-          AZURE_CLIENT_ID: __AZURE_CLIENT_ID__
-          AZURE_TENANT_ID: __AZURE_TENANT_ID__
-          DATAVERSE_TEST_URL: __DATAVERSE_TEST_URL__
         run: |
           txc config auth add-federated --alias ci --tenant $AZURE_TENANT_ID --application-id $AZURE_CLIENT_ID
           txc config connection create test --provider Dataverse --url $DATAVERSE_TEST_URL
@@ -41,29 +41,12 @@ jobs:
         if: ${{ hashFiles('drop/Solutions.Connectors.zip') != '' }}
         run: txc env sln import ./drop/Solutions.Connectors.zip --wait --profile ci
 
-      # Creates the connections the package's settings name, where Test doesn't have them yet. The
-      # deployment app creates them, so it owns them and nobody has to share them with it.
-      - name: Sign in to Azure
-        if: ${{ hashFiles('drop/ensure-connections.ps1') != '' }}
-        uses: azure/login@v2
-        with:
-          client-id: __AZURE_CLIENT_ID__
-          tenant-id: __AZURE_TENANT_ID__
-          allow-no-subscriptions: true
-
-      - name: Create missing connections
-        if: ${{ hashFiles('drop/ensure-connections.ps1') != '' }}
-        shell: pwsh
-        env:
-          AZURE_CLIENT_ID: __AZURE_CLIENT_ID__
-          AZURE_TENANT_ID: __AZURE_TENANT_ID__
-          DATAVERSE_CLIENT_SECRET: ${{ secrets.DATAVERSE_CLIENT_SECRET }}
-        run: ./drop/ensure-connections.ps1 -Package ./drop/Packages.Main.pdpkg.zip -Settings test -Url __DATAVERSE_TEST_URL__
-
       # DeploymentSettings picks the folder in src/Packages.Main/PkgAssets/DeploymentSettings with
-      # this environment's connections and environment variable values.
+      # this environment's connections and environment variable values. The package creates the
+      # connections that are missing, so the deployment app owns them and nobody has to share them.
       - name: Deploy package to Test environment
         env:
+          DATAVERSE_CLIENT_SECRET: ${{ secrets.DATAVERSE_CLIENT_SECRET }}
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
         run: >-
           txc env pkg import ./drop/Packages.Main.pdpkg.zip --profile ci
