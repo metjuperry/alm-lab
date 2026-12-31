@@ -36,6 +36,24 @@ jobs:
       - name: Import TALXIS Grid control package
         run: txc env pkg import TALXIS.Controls.Grid.Package --profile ci
 
+      # The flows in the package use the connector, so it has to be there first.
+      - name: Import custom connectors
+        if: ${{ hashFiles('drop/Solutions.Connectors.zip') != '' }}
+        run: txc env sln import ./drop/Solutions.Connectors.zip --wait --profile ci
+
+      # DeploymentSettings picks the folder in src/Packages.Main/PkgAssets/DeploymentSettings with
+      # this environment's connections and environment variable values.
       - name: Deploy package to Test environment
-        run: txc env pkg import ./drop/Packages.Main.pdpkg.zip --profile ci
+        run: >-
+          txc env pkg import ./drop/Packages.Main.pdpkg.zip --profile ci
+          --settings "DeploymentSettings=test" --log-file ./deploy.log
+
+      - name: Keep the Package Deployer log of a failed deployment
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-log
+          path: ./deploy.log
+          if-no-files-found: ignore
+          retention-days: 7
 

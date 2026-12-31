@@ -1,0 +1,8 @@
+{
+  "defaultValue": "",
+  "type": "String",
+  "metadata": {
+    "schemaName": "__SCHEMA_NAME__",
+    "description": "__DESCRIPTION__"
+  }
+}

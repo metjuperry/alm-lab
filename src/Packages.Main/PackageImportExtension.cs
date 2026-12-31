@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel.Composition;
+using System.IO;
 using Microsoft.Xrm.Tooling.PackageDeployment.CrmPackageExtentionBase;
 
 namespace Packages.Main
@@ -10,6 +11,8 @@ namespace Packages.Main
     [Export(typeof(IImportExtensions))]
     public class PackageImportExtension : ImportExtension
     {
+        private DeploymentSettings _deploymentSettings;
+
         #region Metadata
 
         /// <summary>
@@ -41,6 +44,33 @@ namespace Packages.Main
         /// <see cref="ImportExtension.InitializeCustomExtension"/>
         public override void InitializeCustomExtension()
         {
+            // txc env pkg import ... --settings "DeploymentSettings=<environment>"
+            object environment = null;
+            RuntimeSettings?.TryGetValue("DeploymentSettings", out environment);
+            if (string.IsNullOrWhiteSpace(environment as string))
+            {
+                PackageLog.Log("No DeploymentSettings runtime setting: connections and environment variables are left as they are.");
+                return;
+            }
+
+            var assetsFolder = Path.Combine(CurrentPackageLocation, GetImportPackageDataFolderName);
+            var settings = DeploymentSettings.Load(assetsFolder, (string)environment);
+            settings.ResolveConnectors(assetsFolder);
+            settings.AddTo(RuntimeSettings);
+            _deploymentSettings = settings;
+            PackageLog.Log($"Using the '{environment}' deployment settings for: {string.Join(", ", settings.Solutions)}");
+        }
+
+        /// <summary>
+        /// Package Deployer skips a solution whose version is already installed, and its deployment
+        /// settings with it. Import it anyway when it has settings, so changed values always land.
+        /// </summary>
+        /// <see cref="ImportExtension.OverrideSolutionImportDecision"/>
+        public override UserRequestedImportAction OverrideSolutionImportDecision(string solutionUniqueName, Version organizationVersion, Version packageSolutionVersion, Version inboundSolutionVersion, Version deployedSolutionVersion, ImportAction systemSelectedImportAction)
+        {
+            return systemSelectedImportAction == ImportAction.SkipSameVersion && _deploymentSettings?.Covers(solutionUniqueName) == true
+                ? UserRequestedImportAction.ForceUpdate
+                : base.OverrideSolutionImportDecision(solutionUniqueName, organizationVersion, packageSolutionVersion, inboundSolutionVersion, deployedSolutionVersion, systemSelectedImportAction);
         }
 
         /// <summary>

@@ -25,7 +25,7 @@ $Global:LabDefaultPublisherPrefix = "lab"
 # The lab-state keys each checkpoint leaves behind: values later checkpoints read, and the
 # *Scaffolded flags each scaffold block sets once it has fully run. lab-status.ps1 checks them
 # against the tags; save-checkpoint.ps1 sets the *Scaffolded ones for a checkpoint built by hand.
-# CP11 and CP17 save four times under one tag, so their flags are split by step.
+# CP11 and CP17 save four times under one tag, CP18 twice, so their flags are split by step.
 $cp11Steps = @(
     @('productTableScaffolded'),
     @('connectorScaffolded'),
@@ -37,6 +37,10 @@ $cp17Steps = @(
     @('enrichTriggerScaffolded'),
     @('enrichLookupScaffolded'),
     @('enrichNotifyScaffolded')
+)
+$cp18Steps = @(
+    @('connectorPipelineScaffolded'),
+    @('deploymentSettingsScaffolded')
 )
 $Global:LabCheckpoints = @(
     @{ Id = "cp01"; Keys = @("tenantId", "randomIdentifier") }
@@ -56,6 +60,7 @@ $Global:LabCheckpoints = @(
     @{ Id = "cp15"; Keys = @("pluginsTestsScaffolded", "scriptsTestsScaffolded") }
     @{ Id = "cp16"; Keys = @("needsRestockColumnScaffolded", "backgroundFlowScaffolded") }
     @{ Id = "cp17"; Keys = @($cp17Steps | ForEach-Object { $_ }); Steps = $cp17Steps }
+    @{ Id = "cp18"; Keys = @($cp18Steps | ForEach-Object { $_ }); Steps = $cp18Steps }
 )
 
 # Codespaces injects a GITHUB_TOKEN into every terminal, and gh prefers it over your own login.

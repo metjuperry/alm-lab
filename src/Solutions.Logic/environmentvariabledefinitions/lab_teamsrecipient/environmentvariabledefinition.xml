@@ -1,0 +1,13 @@
+<environmentvariabledefinition schemaname="lab_teamsrecipient">
+  <description default="Who the Flow bot tells about products filled in from Open Food Facts.">
+    <label description="Who the Flow bot tells about products filled in from Open Food Facts." languagecode="1033" />
+  </description>
+  <displayname default="Teams Recipient">
+    <label description="Teams Recipient" languagecode="1033" />
+  </displayname>
+  <introducedversion>1.0.0.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>0</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>

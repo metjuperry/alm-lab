@@ -11,6 +11,14 @@
         "$authentication": {
           "defaultValue": {},
           "type": "SecureObject"
+        },
+        "Teams Recipient (lab_teamsrecipient)": {
+          "defaultValue": "",
+          "type": "String",
+          "metadata": {
+            "schemaName": "lab_teamsrecipient",
+            "description": "Who the Flow bot tells about products filled in from Open Food Facts."
+          }
         }
       },
       "triggers": {
@@ -94,7 +102,7 @@
                 "parameters": {
                   "poster": "Flow bot",
                   "location": "Chat with Flow bot",
-                  "body/recipient": "admin@ngtraining1.onmicrosoft.com",
+                  "body/recipient": "@parameters('Teams Recipient (lab_teamsrecipient)')",
                   "body/messageBody": "<p>Product <b>@{outputs('Get_product_by_barcode')?['body/name']}</b> (@{outputs('Get_product_by_barcode')?['body/brand']}) was filled in from Open Food Facts for barcode @{triggerOutputs()?['body/lab_ean']}.</p>"
                 },
                 "authentication": "@parameters('$authentication')"

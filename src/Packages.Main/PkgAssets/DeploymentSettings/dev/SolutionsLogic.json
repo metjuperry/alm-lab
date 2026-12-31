@@ -1,0 +1,25 @@
+{
+  "EnvironmentVariables": [
+    {
+      "SchemaName": "lab_teamsrecipient",
+      "Value": "admin@ngtraining1.onmicrosoft.com"
+    }
+  ],
+  "ConnectionReferences": [
+    {
+      "LogicalName": "lab_openfoodfacts",
+      "ConnectionId": "",
+      "ConnectorId": ""
+    },
+    {
+      "LogicalName": "lab_sharedcommondataserviceforapps",
+      "ConnectionId": "",
+      "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+    },
+    {
+      "LogicalName": "lab_sharedteams",
+      "ConnectionId": "",
+      "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+    }
+  ]
+}
